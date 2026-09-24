@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
 use tauri_plugin_sql::{Migration, MigrationKind};
 use tauri_plugin_wallpaper::{AttachRequest, DetachRequest, WallpaperExt};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// event와 task를 한 테이블에. 달 조회할 때 두 번 긁어서 합치지 않으려고.
 /// at = event의 시작 / task의 마감 (epoch ms). end_at은 event에만.
@@ -187,6 +188,24 @@ pub fn run() {
     }
 
     builder
+        // 메인 창 크기·위치·최대화 상태를 기억한다.
+        // 위젯은 제외 — 위젯은 바탕화면 레이어 좌표로 widget.json에 따로 저장하고,
+        // 붙은 상태에서는 좌표 기준이 달라서 이 플러그인이 복원하면 엉뚱한 데로 간다.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_denylist(&["widget"])
+                .build(),
+        )
+        // 위 플러그인은 앱이 완전히 끝날 때만 파일에 쓴다. 메인 창을 닫아도 위젯이 남아 앱이
+        // 살아 있어서, 그대로 두면 바꾼 창 크기가 저장되지 않는다. 닫는 순간 직접 저장한다.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. })
+            {
+                if let Err(e) = window.app_handle().save_window_state(StateFlags::all()) {
+                    eprintln!("[window-state] 창 크기 저장 실패: {e}");
+                }
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_sql::Builder::default()
