@@ -203,6 +203,10 @@
       return ''; // 결과는 "마지막 동기화" 줄이 보여준다
     });
 
+  // ---- 설정 팝업 ----
+  // <dialog>를 쓰면 Esc로 닫기, 바깥 어둡게, 포커스 가두기가 브라우저 기본으로 따라온다
+  let settings: HTMLDialogElement;
+
   // ---- 창 버튼 ----
   // 기본 타이틀 바를 껐으니 헤더가 대신한다. 최대화 상태에 따라 □/❐ 아이콘을 바꾼다
   const appWindow = getCurrentWindow();
@@ -236,18 +240,9 @@
     <h1 data-tauri-drag-region>{year}년 {month}월</h1>
     <button onclick={() => moveMonth(1)} aria-label="다음 달">›</button>
     <button class="today" onclick={goToday}>오늘</button>
-    <!-- ponytail: 설정 화면(TODO P5)이 생기면 그리로 옮길 것 -->
-    <select
-      value={prefs.weekStart}
-      onchange={(e) => setWeekStart(+e.currentTarget.value as WeekStart)}
-      aria-label="주 시작 요일"
+    <button class="gear" onclick={() => settings.showModal()} aria-label="설정" title="설정"
+      >&#xE713;</button
     >
-      <option value={0}>일요일 시작</option>
-      <option value={1}>월요일 시작</option>
-    </select>
-    <button class:editing={editingWidget} onclick={toggleWidgetEdit}>
-      {editingWidget ? '위치 저장' : '위젯 위치'}
-    </button>
 
     <!-- 아이콘은 윈도우가 자기 창 버튼에 쓰는 글꼴 그대로 (Win11 Segoe Fluent Icons, Win10 Segoe MDL2 Assets) -->
     <div class="caption">
@@ -260,34 +255,7 @@
   </header>
 
   {#if error}<p class="err">{error}</p>{/if}
-  {#if widgetError}<p class="err">위젯: {widgetError}</p>{/if}
   {#if holidayError}<p class="err">공휴일: {holidayError}</p>{/if}
-
-  <details class="google">
-    <summary>구글 캘린더 {gs.connected ? '· 연결됨' : gs.hasClientId ? '· 미연결' : '· 설정 필요'}</summary>
-
-    {#if !gs.hasClientId}
-      <p class="hint">
-        이 빌드에 구글 자격증명이 없습니다. <code>src-tauri/google-client.json</code>을 넣고
-        <code>npm run tauri dev</code>를 다시 켜세요.
-      </p>
-    {/if}
-
-    <div class="row">
-      <button onclick={connect} disabled={busy || !gs.hasClientId}>
-        {gs.connected ? '다시 연결' : '연결하기'}
-      </button>
-      <button onclick={sync} disabled={busy || !gs.connected}>이 달 가져오기</button>
-      <button onclick={disconnect} disabled={busy || !gs.connected}>연결 해제</button>
-    </div>
-
-    {#if lastSync}
-      <p class="hint">
-        마지막 동기화: {ago(lastSync.at)} (일정 {lastSync.events}건, 할 일 {lastSync.tasks}건 완료)
-      </p>
-    {/if}
-    {#if googleMsg}<p class="hint">{googleMsg}</p>{/if}
-  </details>
 
   <div class="body">
     <!-- 격자는 창 높이 안에 가둔다. 높이가 내용을 따라가면 막대 줄 수 계산이 스스로를 키운다 -->
@@ -306,6 +274,83 @@
       <DayPanel day={today} items={itemStore.items} />
     </div>
   </div>
+
+  <!-- 바깥(어두운 부분)을 누르면 닫는다. dialog 자체가 클릭 대상이면 바깥을 누른 것 -->
+  <dialog
+    class="settings"
+    bind:this={settings}
+    onclick={(e) => {
+      if (e.target === settings) settings.close();
+    }}
+  >
+    <div class="sheet">
+      <div class="dlg-head">
+        <h2>설정</h2>
+        <button class="gear" onclick={() => settings.close()} aria-label="닫기">&#xE8BB;</button>
+      </div>
+
+      <section>
+        <h3>표시</h3>
+        <label>
+          주 시작 요일
+          <select
+            value={prefs.weekStart}
+            onchange={(e) => setWeekStart(+e.currentTarget.value as WeekStart)}
+          >
+            <option value={0}>일요일</option>
+            <option value={1}>월요일</option>
+          </select>
+        </label>
+      </section>
+
+      <section>
+        <h3>
+          구글 캘린더
+          <span class="state"
+            >{gs.connected ? '연결됨' : gs.hasClientId ? '연결 안 됨' : '설정 필요'}</span
+          >
+        </h3>
+
+        {#if !gs.hasClientId}
+          <p class="hint">
+            이 빌드에 구글 자격증명이 없습니다. <code>src-tauri/google-client.json</code>을 넣고
+            다시 빌드하세요.
+          </p>
+        {/if}
+
+        <div class="row">
+          <button onclick={connect} disabled={busy || !gs.hasClientId}>
+            {gs.connected ? '다시 연결' : '연결하기'}
+          </button>
+          <button onclick={sync} disabled={busy || !gs.connected}>이 달 가져오기</button>
+          <button onclick={disconnect} disabled={busy || !gs.connected}>연결 해제</button>
+        </div>
+
+        {#if lastSync}
+          <p class="hint">
+            마지막 동기화: {ago(lastSync.at)} (일정 {lastSync.events}건, 할 일 {lastSync.tasks}건
+            완료)
+          </p>
+        {/if}
+        {#if googleMsg}<p class="hint">{googleMsg}</p>{/if}
+      </section>
+
+      <section>
+        <h3>위젯</h3>
+        <div class="row">
+          <button class:editing={editingWidget} onclick={toggleWidgetEdit}>
+            {editingWidget ? '위치 저장' : '위치 조정'}
+          </button>
+        </div>
+        <p class="hint">
+          {editingWidget
+            ? '바탕화면의 위젯을 끌어서 옮기고 모서리로 크기를 맞춘 뒤 저장하세요.'
+            : '위젯은 평소 바탕화면 아이콘 뒤에 있어 클릭을 받지 않습니다. 옮기려면 잠깐 떼어냅니다.'}
+        </p>
+        {#if widgetError}<p class="hint err">{widgetError}</p>{/if}
+      </section>
+    </div>
+  </dialog>
 
   {#if selected}
     <section class="editor">
@@ -450,18 +495,66 @@
     color: #d33;
   }
 
-  .google {
-    margin-bottom: 0.6rem;
+  /* 헤더의 톱니와 팝업의 닫기 — 윈도우 아이콘 글꼴 */
+  .gear {
+    font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
+    font-size: 12px;
+    line-height: 1;
+    padding: 0.35rem 0.5rem;
+  }
+
+  .settings {
+    width: min(28rem, 90vw);
+    padding: 0;
+    border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+    border-radius: 10px;
+    background: Canvas;
+    color: inherit;
+  }
+  .settings::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .sheet {
+    padding: 0.9rem 1rem 1.1rem;
+  }
+  .dlg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.4rem;
+  }
+  .dlg-head h2 {
+    font-size: 1rem;
+    margin: 0;
+  }
+  .settings section {
+    padding-top: 0.8rem;
+    margin-top: 0.8rem;
+    border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
     font-size: 0.85rem;
   }
-  .google summary {
-    cursor: pointer;
-    opacity: 0.8;
+  .settings h3 {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    font-size: 0.9rem;
+    margin: 0 0 0.5rem;
   }
-  .google .row {
+  .settings .state {
+    font-size: 0.78rem;
+    font-weight: 400;
+    opacity: 0.6;
+  }
+  .settings label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+  .settings .row {
     display: flex;
     gap: 0.4rem;
-    margin-top: 0.4rem;
+    flex-wrap: wrap;
   }
   .hint {
     margin: 0.4rem 0 0;
