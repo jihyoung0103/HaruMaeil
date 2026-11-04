@@ -215,6 +215,27 @@
       return ''; // 결과는 "마지막 동기화" 줄이 보여준다
     });
 
+  // ---- 왼쪽 사이드바 ----
+  // 열림 여부는 이 PC 화면 취향이라 localStorage면 충분
+  const NAV_OPEN = 'harumaeil.navOpen';
+  let navOpen = $state(
+    (() => {
+      try {
+        return localStorage.getItem(NAV_OPEN) !== '0'; // 처음엔 열어서 메뉴가 있다는 걸 보여준다
+      } catch {
+        return false;
+      }
+    })()
+  );
+  function toggleNav() {
+    navOpen = !navOpen;
+    try {
+      localStorage.setItem(NAV_OPEN, navOpen ? '1' : '0');
+    } catch {
+      // 저장 못 해도 이번 실행에서는 유지된다
+    }
+  }
+
   // ---- 설정 팝업 ----
   // <dialog>를 쓰면 Esc로 닫기, 바깥 어둡게, 포커스 가두기가 브라우저 기본으로 따라온다
   let settings: HTMLDialogElement;
@@ -224,6 +245,10 @@
   // ---- 창 버튼 ----
   // 기본 타이틀 바를 껐으니 헤더가 대신한다. 최대화 상태에 따라 □/❐ 아이콘을 바꾼다
   const appWindow = getCurrentWindow();
+  // 창은 숨긴 채 시작한다(tauri.conf). 크기 복원이 끝나고 첫 화면을 그린 다음에 보인다
+  $effect(() => {
+    requestAnimationFrame(() => requestAnimationFrame(() => void appWindow.show()));
+  });
   let maximized = $state(false);
   $effect(() => {
     const check = async () => (maximized = await appWindow.isMaximized());
@@ -235,6 +260,17 @@
   // 위젯은 벽지 레이어에 있어 입력을 못 받는다. 옮기려면 잠깐 떼어내야 함
   let editingWidget = $state(false);
   let widgetError = $state('');
+  let widgetOn = $state(true);
+  $effect(() => void invoke<boolean>('widget_visible').then((v) => (widgetOn = v)));
+  async function toggleWidget() {
+    try {
+      await invoke('widget_show', { on: !widgetOn });
+      widgetOn = !widgetOn;
+      widgetError = '';
+    } catch (e) {
+      widgetError = String(e);
+    }
+  }
   async function toggleWidgetEdit() {
     try {
       await invoke('widget_edit', { on: !editingWidget });
@@ -250,13 +286,13 @@
   <!-- 헤더가 타이틀 바를 겸한다: 빈 곳을 잡고 창 이동, 더블클릭으로 최대화.
        Tauri는 속성이 붙은 요소 자체를 잡았을 때만 끌기 때문에 제목에도 따로 붙인다 -->
   <header data-tauri-drag-region>
-    <button onclick={() => moveMonth(-1)} aria-label="이전 달">‹</button>
-    <h1 data-tauri-drag-region>{year}년 {month}월</h1>
-    <button onclick={() => moveMonth(1)} aria-label="다음 달">›</button>
-    <button class="today" onclick={goToday}>오늘</button>
-    <button class="gear" onclick={() => settings.showModal()} aria-label="설정" title="설정"
-      >&#xE713;</button
+    <button class="icon" onclick={toggleNav} aria-label="메뉴" aria-expanded={navOpen}
+      >&#xE700;</button
     >
+    <button class="icon" onclick={() => moveMonth(-1)} aria-label="이전 달">&#xE76B;</button>
+    <h1 data-tauri-drag-region>{year}년 {month}월</h1>
+    <button class="icon" onclick={() => moveMonth(1)} aria-label="다음 달">&#xE76C;</button>
+    <button class="today" onclick={goToday}>오늘</button>
 
     <!-- 아이콘은 윈도우가 자기 창 버튼에 쓰는 글꼴 그대로 (Win11 Segoe Fluent Icons, Win10 Segoe MDL2 Assets) -->
     <div class="caption">
@@ -272,6 +308,18 @@
   {#if holidayError}<p class="err">공휴일: {holidayError}</p>{/if}
 
   <div class="body">
+    <!-- 닫혀 있으면 폭 0 + visibility hidden이라 Tab으로도 안 들어간다 -->
+    <nav class="nav" class:open={navOpen} aria-label="보기">
+      <button class="nav-item active" aria-current="page"
+        ><span class="glyph">&#xE787;</span>월간</button
+      >
+      <button class="nav-item" disabled title="준비 중"
+        ><span class="glyph">&#xE8C0;</span>주간</button
+      >
+      <button class="nav-item bottom" onclick={() => settings.showModal()}
+        ><span class="glyph">&#xE713;</span>설정</button
+      >
+    </nav>
     <!-- 격자는 창 높이 안에 가둔다. 높이가 내용을 따라가면 막대 줄 수 계산이 스스로를 키운다 -->
     <div class="grid-wrap">
       <MonthGrid
@@ -303,7 +351,7 @@
     <div class="sheet">
       <div class="dlg-head">
         <h2>설정</h2>
-        <button class="gear" onclick={() => settings.close()} aria-label="닫기">&#xE8BB;</button>
+        <button class="icon" onclick={() => settings.close()} aria-label="닫기">&#xE8BB;</button>
       </div>
 
       <section>
@@ -354,8 +402,21 @@
 
       <section>
         <h3>위젯</h3>
+        <label>
+          바탕화면에 표시
+          <!-- 위치 조정 중에 끄면 떼어낸 창이 숨은 채 남는다 -->
+          <input
+            type="checkbox"
+            checked={widgetOn}
+            disabled={editingWidget}
+            onchange={(e) => {
+              e.currentTarget.checked = widgetOn; // 실제 반영은 성공한 뒤 widgetOn이 바꾼다
+              toggleWidget();
+            }}
+          />
+        </label>
         <div class="row">
-          <button class:editing={editingWidget} onclick={toggleWidgetEdit}>
+          <button class:editing={editingWidget} onclick={toggleWidgetEdit} disabled={!widgetOn}>
             {editingWidget ? '위치 저장' : '위치 조정'}
           </button>
         </div>
@@ -380,7 +441,7 @@
     <div class="sheet">
       <div class="dlg-head">
         <h2>{selected ? `${selected.getMonth() + 1}월 ${selected.getDate()}일` : ''}</h2>
-        <button class="gear" onclick={() => dayDlg.close()} aria-label="닫기">&#xE8BB;</button>
+        <button class="icon" onclick={() => dayDlg.close()} aria-label="닫기">&#xE8BB;</button>
       </div>
 
       <ul>
@@ -426,14 +487,50 @@
 </main>
 
 <style>
+  /* 윈도우 11 Fluent 색. 창 바탕은 Mica(tauri.conf), 그 위 카드는 반투명 레이어 */
   :global(:root) {
     color-scheme: light dark;
+    --layer: rgba(255, 255, 255, 0.5);
+    --layer-solid: #fbfbfb;
+    --stroke: rgba(0, 0, 0, 0.0578);
+    --stroke-strong: rgba(0, 0, 0, 0.1622);
+    --control: rgba(255, 255, 255, 0.7);
+    --control-hover: rgba(249, 249, 249, 0.5);
+    --subtle-hover: rgba(0, 0, 0, 0.0373);
+    --text-2: rgba(0, 0, 0, 0.62);
+    --accent: #005fb8;
+    --on-accent: #fff;
+    --danger: #c42b1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root) {
+      --layer: rgba(58, 58, 58, 0.3);
+      --layer-solid: #2b2b2b;
+      --stroke: rgba(255, 255, 255, 0.0698);
+      --stroke-strong: rgba(255, 255, 255, 0.093);
+      --control: rgba(255, 255, 255, 0.0605);
+      --control-hover: rgba(255, 255, 255, 0.0837);
+      --subtle-hover: rgba(255, 255, 255, 0.0605);
+      --text-2: rgba(255, 255, 255, 0.79);
+      --accent: #60cdff;
+      --on-accent: #000;
+      --danger: #ff99a4;
+    }
   }
   :global(body) {
     margin: 0;
+    /* Mica가 비쳐 보이게. shortcut: Mica 없는 윈도우 10에선 바탕화면이 비침, 지원하면 단색 대체 */
+    background: transparent;
+    font-size: 14px;
   }
 
   main {
+    /* 격자·패널·팝업 공통 */
+    --cell-bg: var(--layer);
+    --grid-line: var(--stroke);
+    --today: var(--accent);
+    --on-today: var(--on-accent);
+    --sel: var(--accent);
     padding: 0.75rem;
     height: 100vh;
     box-sizing: border-box;
@@ -454,10 +551,73 @@
     --cell-min: 3.5rem;
   }
 
+  /* 왼쪽 사이드바 — 펼치면 격자를 옆으로 밀어낸다 (클로드 앱처럼) */
+  .nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex-shrink: 0;
+    width: 0;
+    /* 닫혔을 땐 .body의 gap도 같이 없앤다 */
+    margin-right: -0.75rem;
+    overflow: hidden;
+    visibility: hidden;
+    transition:
+      width 0.15s ease,
+      margin-right 0.15s ease,
+      visibility 0.15s;
+  }
+  .nav.open {
+    width: 10rem;
+    margin-right: 0;
+    visibility: visible;
+  }
+  .nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 36px;
+    padding: 0 0.75rem;
+    border: 0;
+    background: none;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .nav-item:hover:not(:disabled),
+  .nav-item.active {
+    background: var(--subtle-hover);
+  }
+  /* 지금 보고 있는 뷰 — 윈도우 11 탐색 메뉴처럼 왼쪽에 강조색 막대 */
+  .nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .glyph {
+    font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
+    font-size: 16px;
+  }
+  .nav-item.bottom {
+    margin-top: auto;
+  }
+
   .panel-wrap {
     width: 15rem;
     flex-shrink: 0;
     min-height: 0;
+    --panel-bg: var(--layer);
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+  }
+  .grid-wrap :global(.grid) {
+    border-radius: 8px;
+    overflow: hidden;
   }
 
   header {
@@ -477,37 +637,53 @@
   }
   .caption button {
     width: 46px;
+    height: auto;
     border: 0;
     border-radius: 0;
     padding: 0;
+    background: none;
     font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
     font-size: 10px;
   }
-  .caption .close:hover {
+  .caption button:hover:not(:disabled) {
+    background: var(--subtle-hover);
+  }
+  .caption .close:hover:not(:disabled) {
     background: #c42b1c;
     color: #fff;
   }
 
   h1 {
-    font-size: 1.1rem;
-    margin: 0 0.3rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0.4rem;
+    font-variant-numeric: tabular-nums;
   }
 
+  /* Fluent 표준 컨트롤: 옅은 면 + 아래쪽이 조금 진한 테두리 */
   button,
   input,
   select {
     font: inherit;
     color: inherit;
-    background: none;
-    border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-    border-radius: 6px;
-    padding: 0.15rem 0.5rem;
+    background: var(--control);
+    border: 1px solid var(--stroke);
+    border-bottom-color: var(--stroke-strong);
+    border-radius: 4px;
+    height: 32px;
+    box-sizing: border-box;
+    padding: 0 11px;
+  }
+  input:focus,
+  select:focus {
+    outline: none;
+    border-bottom: 2px solid var(--accent);
   }
   button {
     cursor: pointer;
   }
   button:hover:not(:disabled) {
-    background: color-mix(in srgb, currentColor 10%, transparent);
+    background: var(--control-hover);
   }
   button:disabled {
     opacity: 0.4;
@@ -515,31 +691,36 @@
   }
   .today {
     margin-left: auto;
-    font-size: 0.85rem;
   }
   .editing {
-    border-color: #d33;
-    color: #d33;
+    border-color: var(--danger);
+    color: var(--danger);
   }
 
-  /* 헤더의 톱니와 팝업의 닫기 — 윈도우 아이콘 글꼴 */
-  .gear {
+  /* 아이콘만 있는 버튼(달 이동, 톱니, 닫기) — 평소엔 면 없이, 올리면 옅게 */
+  .icon {
     font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
-    font-size: 12px;
-    line-height: 1;
-    padding: 0.35rem 0.5rem;
+    font-size: 14px;
+    width: 32px;
+    padding: 0;
+    background: none;
+    border-color: transparent;
+  }
+  .icon:hover:not(:disabled) {
+    background: var(--subtle-hover);
   }
 
   dialog {
     width: min(28rem, 90vw);
     padding: 0;
-    border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-    border-radius: 10px;
-    background: Canvas;
+    border: 1px solid var(--stroke);
+    border-radius: 8px;
+    background: var(--layer-solid);
     color: inherit;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
   }
   dialog::backdrop {
-    background: rgba(0, 0, 0, 0.45);
+    background: rgba(0, 0, 0, 0.3);
   }
   .sheet {
     padding: 0.9rem 1rem 1.1rem;
@@ -551,14 +732,14 @@
     margin-bottom: 0.4rem;
   }
   .dlg-head h2 {
-    font-size: 1rem;
+    font-size: 1.15rem;
+    font-weight: 600;
     margin: 0;
   }
   .settings section {
     padding-top: 0.8rem;
     margin-top: 0.8rem;
-    border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-    font-size: 0.85rem;
+    border-top: 1px solid var(--stroke);
   }
   .settings h3 {
     display: flex;
@@ -578,6 +759,9 @@
     justify-content: space-between;
     gap: 0.6rem;
   }
+  .settings label + .row {
+    margin-top: 0.5rem;
+  }
   .settings .row {
     display: flex;
     gap: 0.4rem;
@@ -585,14 +769,14 @@
   }
   .hint {
     margin: 0.4rem 0 0;
-    opacity: 0.7;
+    color: var(--text-2);
+    font-size: 12px;
     line-height: 1.5;
   }
 
   .err {
     margin: 0 0 0.5rem;
-    font-size: 0.85rem;
-    color: #d33;
+    color: var(--danger);
   }
 
   .day ul {
@@ -603,9 +787,16 @@
   .day li {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.15rem 0;
-    font-size: 0.9rem;
+    gap: 0.5rem;
+    min-height: 32px;
+    padding: 0 0.4rem;
+    border-radius: 4px;
+  }
+  .day li:hover {
+    background: var(--subtle-hover);
+  }
+  .day li > span:first-of-type {
+    flex: 1;
   }
   .empty {
     opacity: 0.5;
@@ -615,17 +806,27 @@
     opacity: 0.5;
   }
   .src {
-    font-size: 0.75rem;
-    opacity: 0.5;
+    font-size: 12px;
+    color: var(--text-2);
   }
   .del {
-    border: 0;
-    padding: 0 0.3rem;
-    opacity: 0.5;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-color: transparent;
+    background: none;
+    color: var(--text-2);
   }
-  .del:hover {
-    opacity: 1;
-    color: #d33;
+  .del:hover:not(:disabled) {
+    color: var(--danger);
+    background: var(--subtle-hover);
+  }
+  input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--accent);
   }
 
   form {

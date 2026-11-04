@@ -68,12 +68,15 @@ UPDATE items SET all_day = 1 WHERE kind = 'task' OR calendar_id = 'holiday:kr';
 ";
 
 /// 위젯 위치·크기. 위치는 화면 좌표(모니터 배치 기준)로 저장한다.
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 struct WidgetRect {
     x: i32,
     y: i32,
     w: u32,
     h: u32,
+    /// 설정에서 위젯을 끈 상태. 예전 파일엔 없으니 기본값(켜짐)
+    #[serde(default)]
+    hidden: bool,
 }
 
 const DEFAULT_RECT: WidgetRect = WidgetRect {
@@ -81,7 +84,38 @@ const DEFAULT_RECT: WidgetRect = WidgetRect {
     y: 40,
     w: 360,
     h: 320,
+    hidden: false,
 };
+
+/// 모니터 (x, y, w, h). 위젯 중심에서 가장 가까운 모니터(중심이 들어 있으면 거리 0) 안으로
+/// 끌어온다. 모니터를 빼거나 배치를 바꿔 허공에 있던 위젯도 이걸로 돌아온다.
+fn fit_on_screen(r: WidgetRect, monitors: &[(i32, i32, u32, u32)]) -> WidgetRect {
+    let (cx, cy) = (r.x as i64 + r.w as i64 / 2, r.y as i64 + r.h as i64 / 2);
+    let dist = |&&(x, y, w, h): &&(i32, i32, u32, u32)| {
+        let dx = (x as i64 - cx).max(cx - (x as i64 + w as i64 - 1)).max(0);
+        let dy = (y as i64 - cy).max(cy - (y as i64 + h as i64 - 1)).max(0);
+        dx * dx + dy * dy
+    };
+    let Some(&(mx, my, mw, mh)) = monitors.iter().min_by_key(dist) else {
+        return r;
+    };
+    let (w, h) = (r.w.min(mw), r.h.min(mh));
+    WidgetRect {
+        x: r.x.clamp(mx, mx + (mw - w) as i32),
+        y: r.y.clamp(my, my + (mh - h) as i32),
+        w,
+        h,
+        ..r
+    }
+}
+
+fn monitors<R: Runtime>(win: &WebviewWindow<R>) -> Vec<(i32, i32, u32, u32)> {
+    win.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| (m.position().x, m.position().y, m.size().width, m.size().height))
+        .collect()
+}
 
 fn pos_path(app: &AppHandle) -> Option<PathBuf> {
     app.path()
@@ -95,6 +129,11 @@ fn load_rect(app: &AppHandle) -> WidgetRect {
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or(DEFAULT_RECT)
+}
+
+/// 저장된 자리를 지금 연결된 모니터 안으로 맞춰서
+fn saved_rect(app: &AppHandle, win: &WebviewWindow) -> WidgetRect {
+    fit_on_screen(load_rect(app), &monitors(win))
 }
 
 fn save_rect(app: &AppHandle, pos: WidgetRect) {
@@ -141,7 +180,7 @@ fn widget_edit(app: AppHandle, on: bool) -> Result<(), String> {
             .detach(DetachRequest::new("widget"))
             .map_err(|e| e.to_string())?;
         // 떼어낸 뒤에는 화면 좌표 그대로
-        let rect = load_rect(&app);
+        let rect = saved_rect(&app, &win);
         let _ = win.set_size(PhysicalSize::new(rect.w, rect.h));
         let _ = win.set_position(PhysicalPosition::new(rect.x, rect.y));
         let _ = win.set_always_on_top(true);
@@ -155,6 +194,7 @@ fn widget_edit(app: AppHandle, on: bool) -> Result<(), String> {
                     y: p.y,
                     w: s.width,
                     h: s.height,
+                    hidden: false,
                 },
             );
         }
@@ -162,7 +202,31 @@ fn widget_edit(app: AppHandle, on: bool) -> Result<(), String> {
         app.wallpaper()
             .attach(AttachRequest::new("widget"))
             .map_err(|e| e.to_string())?;
-        place_attached(&win, load_rect(&app));
+        place_attached(&win, saved_rect(&app, &win));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn widget_visible(app: AppHandle) -> bool {
+    !load_rect(&app).hidden
+}
+
+/// 설정의 위젯 켜기/끄기. 다음 실행에도 유지되게 widget.json에 같이 저장한다
+#[tauri::command]
+fn widget_show(app: AppHandle, on: bool) -> Result<(), String> {
+    let win = app
+        .get_webview_window("widget")
+        .ok_or("위젯 창을 찾을 수 없음")?;
+    save_rect(&app, WidgetRect { hidden: !on, ..load_rect(&app) });
+    if on {
+        win.show().map_err(|e| e.to_string())?;
+        app.wallpaper()
+            .attach(AttachRequest::new("widget"))
+            .map_err(|e| e.to_string())?;
+        place_attached(&win, saved_rect(&app, &win));
+    } else {
+        win.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -191,9 +255,12 @@ pub fn run() {
         // 메인 창 크기·위치·최대화 상태를 기억한다.
         // 위젯은 제외 — 위젯은 바탕화면 레이어 좌표로 widget.json에 따로 저장하고,
         // 붙은 상태에서는 좌표 기준이 달라서 이 플러그인이 복원하면 엉뚱한 데로 간다.
+        // 보이기는 빼고 맡긴다. 메인 창은 숨긴 채 시작해서 페이지가 첫 화면을 그린 뒤 스스로
+        // 보인다(+page.svelte). 처음 크기로 먼저 보였다가 커지면 투명 창에 그 흔적이 흰 선으로 남는다.
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_denylist(&["widget"])
+                .with_state_flags(StateFlags::all().difference(StateFlags::VISIBLE))
                 .build(),
         )
         // 위 플러그인은 앱이 완전히 끝날 때만 파일에 쓴다. 메인 창을 닫아도 위젯이 남아 앱이
@@ -201,7 +268,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. })
             {
-                if let Err(e) = window.app_handle().save_window_state(StateFlags::all()) {
+                if let Err(e) = window
+                    .app_handle()
+                    .save_window_state(StateFlags::all().difference(StateFlags::VISIBLE))
+                {
                     eprintln!("[window-state] 창 크기 저장 실패: {e}");
                 }
             }
@@ -243,6 +313,8 @@ pub fn run() {
         .plugin(tauri_plugin_wallpaper::init())
         .invoke_handler(tauri::generate_handler![
             widget_edit,
+            widget_visible,
+            widget_show,
             google::google_status,
             google::google_connect,
             google::google_disconnect,
@@ -256,14 +328,56 @@ pub fn run() {
         ])
         .setup(|app| {
             if let Some(widget) = app.get_webview_window("widget") {
-                // 바탕화면 아이콘 뒤(WorkerW)로. 실패하면 그냥 일반 창으로 뜸
-                match app.wallpaper().attach(AttachRequest::new("widget")) {
-                    Ok(()) => place_attached(&widget, load_rect(app.handle())),
-                    Err(e) => eprintln!("[widget] attach 실패: {e}"),
+                if load_rect(app.handle()).hidden {
+                    let _ = widget.hide();
+                } else {
+                    // 바탕화면 아이콘 뒤(WorkerW)로. 실패하면 그냥 일반 창으로 뜸
+                    match app.wallpaper().attach(AttachRequest::new("widget")) {
+                        Ok(()) => place_attached(&widget, saved_rect(app.handle(), &widget)),
+                        Err(e) => eprintln!("[widget] attach 실패: {e}"),
+                    }
                 }
             }
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fit_on_screen, WidgetRect};
+
+    const R: WidgetRect = WidgetRect { x: 100, y: 100, w: 360, h: 320, hidden: false };
+    // 주 모니터 1920x1080, 왼쪽에 보조 1280x1024
+    const MS: [(i32, i32, u32, u32); 2] = [(0, 0, 1920, 1080), (-1280, 0, 1280, 1024)];
+
+    #[test]
+    fn stays_put_when_on_screen() {
+        assert_eq!(fit_on_screen(R, &MS), R);
+        let left = WidgetRect { x: -1000, ..R };
+        assert_eq!(fit_on_screen(left, &MS), left);
+    }
+
+    #[test]
+    fn pulled_back_when_hanging_off_edge() {
+        let r = fit_on_screen(WidgetRect { x: 1800, y: 900, ..R }, &MS);
+        assert_eq!((r.x, r.y), (1920 - 360, 1080 - 320));
+    }
+
+    #[test]
+    fn pulled_onto_remaining_monitor_when_its_monitor_is_gone() {
+        // 보조 모니터를 빼서 위젯이 허공에 있음
+        let r = fit_on_screen(WidgetRect { x: -1000, ..R }, &MS[..1]);
+        assert_eq!((r.x, r.y), (0, 100));
+        // 아주 멀리(모니터 배치가 바뀜) 있어도
+        let r = fit_on_screen(WidgetRect { x: 9000, y: -5000, ..R }, &MS);
+        assert_eq!((r.x, r.y), (1920 - 360, 0));
+    }
+
+    #[test]
+    fn shrinks_to_fit_small_monitor_and_keeps_hidden_flag() {
+        let big = WidgetRect { x: 0, y: 0, w: 3000, h: 2000, hidden: true };
+        assert_eq!(fit_on_screen(big, &MS[..1]), WidgetRect { x: 0, y: 0, w: 1920, h: 1080, hidden: true });
+    }
 }

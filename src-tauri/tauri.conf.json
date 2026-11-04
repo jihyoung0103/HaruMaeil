@@ -16,7 +16,10 @@
         "width": 800,
         "height": 600,
         "label": "main",
-        "decorations": false
+        "decorations": false,
+        "visible": false,
+        "transparent": true,
+        "windowEffects": { "effects": ["mica"] }
       },
       {
         "label": "widget",

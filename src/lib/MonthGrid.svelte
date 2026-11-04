@@ -39,23 +39,27 @@
   let weekH = $state(0);
   let numH = $state(0);
   let laneH = $state(0);
+  // 숫자 줄 아래에 들어가는 막대 줄 수. 숫자 줄(0번)은 따로 한 줄 더 있다
   const fit = $derived(laneH ? Math.max(1, Math.floor((weekH - numH) / laneH)) : 1);
 
-  /** 다 들어가면 전부 보이고, 넘치면 마지막 한 줄을 "+n" 자리로 비운다 */
+  /** 보이는 줄 수(숫자 줄 포함). 넘치면 마지막 한 줄을 "+n" 자리로 비운다.
+   *  "+n"은 남는 1fr 행에 놓인다 — 행을 따로 더 잡으면 줄 높이를 넘겨 칸 아래가 잘린다 */
   const lanesFor = (weekBars: { lane: number }[]) => {
     const depth = weekBars.reduce((m, b) => Math.max(m, b.lane + 1), 0);
-    return depth <= fit ? fit : Math.max(1, fit - 1);
+    return depth <= fit + 1 ? fit + 1 : Math.max(1, fit);
   };
+  // repeat(0, …)은 잘못된 CSS라 줄이 하나도 없을 땐 아예 뺀다
+  const rows = (lanes: number) =>
+    `var(--num-h) ${lanes > 1 ? `repeat(${lanes - 1}, var(--lane-h))` : ''} 1fr`;
 
   const selectedKey = $derived(selected ? ymd(selected) : null);
 
   const cells = $derived(monthCells(year, month, weekStart));
   const weeks = $derived(Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7)));
   const bars = $derived(weeks.map((days) => layoutWeek(days, items)));
-  // 공휴일은 날짜 숫자도 빨갛게
-  const holidays = $derived(
-    new Set(items.filter((i) => i.calendarId === HOLIDAY_CALENDAR).map((i) => ymd(itemDate(i)!)))
-  );
+  // 공휴일은 빨간 띠, 띠가 없는 칸(숫자 줄이 넘친 경우 등)에선 숫자를 빨갛게
+  const isHoliday = (i: DayItem) => i.calendarId === HOLIDAY_CALENDAR;
+  const holidays = $derived(new Set(items.filter(isHoliday).map((i) => ymd(itemDate(i)!))));
   const inMonth = (d: Date) => d.getMonth() === month - 1;
 </script>
 
@@ -77,7 +81,7 @@
     <div
       class="week"
       bind:clientHeight={weekH}
-      style:grid-template-rows="var(--num-h) repeat({lanes + 1}, var(--lane-h)) 1fr"
+      style:grid-template-rows={rows(lanes)}
     >
       {#each days as date, c (date.getTime())}
         {@const key = ymd(date)}
@@ -89,6 +93,7 @@
           class:sel={key === selectedKey}
           class:sun={date.getDay() === 0 || holidays.has(key)}
           class:sat={date.getDay() === 6 && !holidays.has(key)}
+          class:onbar={bars[w].some((b) => b.lane === 0 && c >= b.col && c < b.col + b.span)}
           onclick={() => onDayClick?.(date)}
         >
           <span class="num">{date.getDate()}</span>
@@ -99,22 +104,30 @@
         {#if b.lane < lanes}
           <span
             class="bar"
+            class:first={b.lane === 0}
+            class:holiday={isHoliday(b.item)}
             class:done={b.item.done}
             class:cont-l={b.startsBefore}
             class:cont-r={b.endsAfter}
             class:other={!inMonth(days[b.col]) && !inMonth(days[b.col + b.span - 1])}
             style:grid-column="{b.col + 1} / span {b.span}"
-            style:grid-row={b.lane + 2}
+            style:grid-row={b.lane + 1}
             style:--c={b.item.color ?? b.item.calendarColor ?? DEFAULT_COLOR}
+            style:--span={b.span}
             title={b.item.title}
-            >{#if b.item.start && !b.item.allDay && !b.startsBefore}<b>{hhmm(b.item.start) + ' '}</b>{/if}{b.item.title}</span
+            ><span class="label"
+              ><span class="title">{b.item.title}</span
+              >{#if b.item.start && !b.item.allDay && !b.startsBefore}<span class="time"
+                  >{hhmm(b.item.start)}</span
+                >{/if}</span
+            ></span
           >
         {/if}
       {/each}
 
       {#each hidden as n, c}
         {#if n > 0}
-          <span class="more" style:grid-column={c + 1} style:grid-row={lanes + 2}>+{n}</span>
+          <span class="more" style:grid-column={c + 1} style:grid-row={lanes + 1}>+{n}</span>
         {/if}
       {/each}
     </div>
@@ -136,8 +149,12 @@
     border: 1px solid var(--grid-line, color-mix(in srgb, currentColor 15%, transparent));
     --num-size: clamp(0.66rem, 1.85cqw, 0.95rem);
     --bar-size: clamp(0.55rem, 1.5cqw, 0.75rem);
-    --num-h: calc(var(--num-size) * 1.45 + 0.3rem);
-    --lane-h: calc(var(--bar-size) * 1.45 + 2px);
+    /* 숫자 줄은 숫자 높이만큼만 — 넉넉하게 잡으면 그 줄 오른쪽이 통째로 빈다 */
+    --lane-h: calc(var(--bar-size) * 1.75 + 1px);
+    /* 숫자 줄에도 막대가 앉으니 막대 한 줄보다는 높게 */
+    --num-h: max(calc(var(--num-size) * 1.3 + 0.2rem), var(--lane-h));
+    /* 숫자 줄 막대가 비켜 앉을 숫자 폭 (칸 여백 + 두 자리 숫자 + 틈) */
+    --num-w: calc(0.2rem + var(--num-size) * 1.3 + 0.15rem);
   }
   .compact {
     --cell-min: 1.9rem;
@@ -165,6 +182,7 @@
     padding: 0.35rem 0;
     text-align: center;
     font-size: clamp(0.62rem, 1.7cqw, 0.85rem);
+    font-weight: 600;
     opacity: 0.7;
   }
 
@@ -175,14 +193,16 @@
     border: 0;
     font: inherit;
     text-align: left;
-    padding: 0.15rem 0.2rem;
+    padding: 0.1rem 0.2rem;
     display: flex;
     align-items: flex-start;
     cursor: pointer;
   }
   .cell:hover,
   .cell:focus-visible {
-    background: color-mix(in srgb, currentColor 20%, transparent);
+    /* currentColor면 일·토요일 칸이 빨강·파랑으로 물든다 */
+    background: color-mix(in srgb, CanvasText 8%, var(--cell-bg, Canvas));
+    outline: none;
   }
 
   /* 칸 전체에 opacity를 주면 격자선이 비쳐서 오히려 밝아짐 — 내용만 흐리게 */
@@ -197,48 +217,92 @@
     color: #36c;
   }
 
+  /* 오늘 동그라미가 한 자리·두 자리 모두 원이 되게 폭 = 줄 높이 */
   .num {
+    /* 뒤에 그려지는 숫자 줄 띠보다 위에 */
+    position: relative;
+    z-index: 1;
     font-size: var(--num-size);
-    padding: 0 0.25rem;
+    min-width: 1.3em;
+    line-height: 1.3em;
+    text-align: center;
     border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* 띠 색 위에선 빨강·파랑 숫자가 묻힌다. 일·토요일은 머리글이 알려준다 */
+  .onbar .num {
+    color: CanvasText;
   }
   .today .num {
-    background: #d33;
-    color: #fff;
+    background: var(--today, #d33);
+    color: var(--on-today, #fff);
+    font-weight: 600;
   }
-  .sel {
-    outline: 2px solid #39f;
-    outline-offset: -2px;
+  /* 선택 테두리는 칸 위에 얹는 층으로. 칸에 직접 그리면 나중에 그려지는 띠가 덮는다 */
+  .cell {
+    position: relative;
+  }
+  .sel::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 2px var(--sel, #39f);
   }
 
   .bar {
     /* 클릭은 밑의 날짜 칸이 받는다 */
     pointer-events: none;
-    margin: 1px 3px;
-    padding: 0 0.3rem;
+    /* 칸 폭을 꽉 채운다. 위아래 1px만 띄워 줄끼리 붙지 않게 */
+    margin: 0 0 1px;
+    --pl: 0.3rem;
+    padding: 0 0.3rem 0 var(--pl);
     border-radius: 3px;
     font-size: var(--bar-size);
-    line-height: calc(var(--lane-h) - 2px);
+    line-height: calc(var(--lane-h) - 1px);
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
     background: color-mix(in srgb, var(--c) 45%, transparent);
     color: inherit;
   }
+  /* 숫자 줄 띠는 칸 왼쪽 끝부터 깔고 날짜 숫자를 품는다. 글자는 숫자 뒤에서 시작 */
+  .bar.first {
+    --pl: var(--num-w);
+    line-height: calc(var(--num-h) - 1px);
+  }
+  /* [제목 … 시각]. 여러 날 막대는 첫 칸 폭 안에만 — 숫자 줄에선 다음 칸 숫자와 겹치고,
+     아래 줄에서도 시각이 막대 맨 끝(며칠 뒤)에 가 있으면 어느 날 시각인지 헷갈린다 */
+  .label {
+    display: flex;
+    gap: 0.35em;
+    max-width: calc((100% + var(--pl) + 0.3rem) / var(--span) - var(--pl) - 0.3rem);
+  }
+  .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .time {
+    flex-shrink: 0;
+    opacity: 0.75;
+    font-variant-numeric: tabular-nums;
+  }
   /* 앞뒤 주로 이어지는 쪽은 끝을 평평하게 붙인다 */
   .bar.cont-l {
-    margin-left: 0;
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
   }
   .bar.cont-r {
-    margin-right: 0;
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
   }
-  .bar b {
-    font-weight: 400;
-    opacity: 0.75;
+  /* 공휴일은 캘린더 색과 상관없이 빨간 띠. 다른 일정(45%)보다 진하게 칠해 구분한다 */
+  .bar.holiday {
+    background: color-mix(in srgb, var(--holiday, #e5534b) 75%, transparent);
+    color: #fff;
+    font-weight: 600;
   }
   .bar.done {
     text-decoration: line-through;

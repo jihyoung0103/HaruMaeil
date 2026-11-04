@@ -82,11 +82,22 @@ ok(by('capstone').col === 2 && by('capstone').span === 3, '캡스톤: 수요일�
 ok(by('trip').col === 0 && by('trip').span === 2 && by('trip').startsBefore, '지난주에서 이어진 막대');
 ok(by('sun').col === 6 && by('sun').span === 1 && by('sun').endsAfter, '다음주로 이어지는 막대');
 ok(by('trip').lane === 0 && by('mon').lane === 1, '월요일에 겹치면 긴 막대가 위');
-ok(by('capstone').lane === 0, '앞 칸이 빈 줄이면 위 줄 재사용');
+ok(by('capstone').lane === 0, '여러 날 막대도 맨 윗줄(숫자 줄)에 앉음');
 ok(by('lunch').lane === 1, '캡스톤과 겹치는 목요일 점심은 둘째 줄');
+ok(by('sun').lane === 0, '다음주로 이어지는 막대도 맨 윗줄');
 
 const hidden = hiddenPerDay(bars, 1);
 ok(hidden.join() === '1,0,0,1,0,0,0', '한 줄만 보일 때 월·목에 하나씩 숨음');
+
+// 공휴일은 그 칸 맨 위 — 앞 칸에서 시작한 긴 막대보다, 먼저 정렬되는 할 일보다도
+{
+  const chuseok: DayItem = { ...ev('chuseok', d(2026, 10, 1), undefined, true), calendarId: HOLIDAY_CALENDAR };
+  const deadline = task('deadline', d(2026, 10, 1), true);
+  const b = layoutWeek(week, [ev('capstone', d(2026, 9, 30), d(2026, 10, 3)), deadline, chuseok]);
+  const lane = (id: string) => b.find((x) => x.item.id === id)!.lane;
+  ok(lane('chuseok') === 0, '공휴일이 맨 위');
+  ok(lane('capstone') === 1 && lane('deadline') === 2, '긴 막대와 할 일은 그 아래');
+}
 
 // ---- 사이드 패널 묶음 ----
 {

@@ -89,7 +89,7 @@ export interface Bar {
   /** 0-6, 주 안에서 시작 칸 */
   col: number;
   span: number;
-  /** 위에서부터 몇 번째 줄 */
+  /** 위에서부터 몇 번째 줄. 0은 날짜 숫자와 같은 줄(숫자가 막대 위에 그려진다) */
   lane: number;
   /** 지난주에서 이어져 옴 / 다음주로 이어짐 — 막대 끝을 평평하게 그린다 */
   startsBefore: boolean;
@@ -120,8 +120,11 @@ export function layoutWeek(days: Date[], items: DayItem[]): Bar[] {
   }
 
   const rank = (i: DayItem) => (i.kind === 'task' ? 0 : 1);
+  const holiday = (i: DayItem) => (i.calendarId === HOLIDAY_CALENDAR ? 0 : 1);
   segs.sort(
     (a, b) =>
+      // 공휴일은 먼저 자리를 잡아 그 칸 맨 위에 온다
+      holiday(a.item) - holiday(b.item) ||
       a.col - b.col ||
       b.span - a.span ||
       rank(a.item) - rank(b.item) ||
