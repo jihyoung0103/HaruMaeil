@@ -21,6 +21,10 @@
     googleConnect,
     googleDisconnect,
     syncGoogle,
+    addToGoogle,
+    isGoogle,
+    googleDelete,
+    googleSetDone,
     type GoogleStatus
   } from '$lib/google';
 
@@ -72,41 +76,49 @@
     selected ? itemStore.items.filter((i) => coversDay(i, selected!)) : []
   );
 
+  // 구글에 연결돼 있으면 구글에 만들고, 아니면 이 컴퓨터에만 둔다
   async function add() {
-    if (!selected || !draft.trim()) return;
+    if (!selected || !draft.trim() || busy) return;
     const [h, m] = draftTime ? draftTime.split(':').map(Number) : [0, 0];
     const when = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate(), h, m);
-    const base = {
-      id: crypto.randomUUID(),
-      title: draft,
-      calendarId: LOCAL_CALENDAR,
-      // 할 일은 시각 입력칸이 없어서 항상 종일, 일정은 시각을 비우면 종일
-      allDay: draftKind === 'task' || !draftTime
-    };
+    // 할 일은 시각 입력칸이 없어서 항상 종일, 일정은 시각을 비우면 종일
+    const allDay = draftKind === 'task' || !draftTime;
+    const base = { id: crypto.randomUUID(), title: draft, calendarId: LOCAL_CALENDAR, allDay };
+    busy = true; // 구글 왕복 중에 Enter를 또 눌러 두 번 만들지 않게
     try {
-      await saveItem(
-        draftKind === 'task'
-          ? { ...base, kind: 'task', due: when, done: false }
-          : { ...base, kind: 'event', start: when }
-      );
+      if (gs.connected) await addToGoogle(draftKind, draft.trim(), when, allDay);
+      else
+        await saveItem(
+          draftKind === 'task'
+            ? { ...base, kind: 'task', due: when, done: false }
+            : { ...base, kind: 'event', start: when }
+        );
       draft = '';
       draftTime = '';
+      dayDlg.close();
     } catch (e) {
+      // 구글에 못 만들었으면 로컬에도 안 넣는다. 입력은 남겨둬서 다시 누르면 된다
       error = String(e);
+    } finally {
+      busy = false;
     }
   }
 
   async function toggleDone(item: DayItem) {
     try {
+      if (isGoogle(item)) await googleSetDone(item.id, !item.done);
       await saveItem({ ...item, done: !item.done });
     } catch (e) {
       error = String(e);
     }
   }
 
-  async function remove(id: string) {
+  async function remove(item: DayItem) {
+    // 구글 쪽은 실제 계정에서 지워지니 한 번 묻는다
+    if (isGoogle(item) && !confirm(`'${item.title}'을(를) 구글에서도 지웁니다.`)) return;
     try {
-      await deleteItem(id);
+      if (isGoogle(item)) await googleDelete(item.id);
+      await deleteItem(item.id);
     } catch (e) {
       error = String(e);
     }
@@ -206,6 +218,8 @@
   // ---- 설정 팝업 ----
   // <dialog>를 쓰면 Esc로 닫기, 바깥 어둡게, 포커스 가두기가 브라우저 기본으로 따라온다
   let settings: HTMLDialogElement;
+  // 날짜를 누르면 뜨는 팝업 — 그날 항목 보기·지우기와 추가
+  let dayDlg: HTMLDialogElement;
 
   // ---- 창 버튼 ----
   // 기본 타이틀 바를 껐으니 헤더가 대신한다. 최대화 상태에 따라 □/❐ 아이콘을 바꾼다
@@ -266,7 +280,10 @@
         items={itemStore.items}
         {selected}
         weekStart={prefs.weekStart}
-        onDayClick={(d) => (selected = d)}
+        onDayClick={(d) => {
+          selected = d;
+          dayDlg.showModal();
+        }}
       />
     </div>
     <!-- 이번 단계는 오늘 고정. 월 격자에서 날짜 누르면 바뀌게 하는 건 다음 단계 -->
@@ -352,9 +369,19 @@
     </div>
   </dialog>
 
-  {#if selected}
-    <section class="editor">
-      <h2>{selected.getMonth() + 1}월 {selected.getDate()}일</h2>
+  <!-- 입력칸은 늘 그려둔다. 그래야 showModal이 autofocus를 찾아 바로 입력할 수 있다 -->
+  <dialog
+    class="day"
+    bind:this={dayDlg}
+    onclick={(e) => {
+      if (e.target === dayDlg) dayDlg.close();
+    }}
+  >
+    <div class="sheet">
+      <div class="dlg-head">
+        <h2>{selected ? `${selected.getMonth() + 1}월 ${selected.getDate()}일` : ''}</h2>
+        <button class="gear" onclick={() => dayDlg.close()} aria-label="닫기">&#xE8BB;</button>
+      </div>
 
       <ul>
         {#each dayItems as item (item.id)}
@@ -363,19 +390,16 @@
               <input
                 type="checkbox"
                 checked={item.done}
-                disabled={item.calendarId !== LOCAL_CALENDAR}
                 onchange={() => toggleDone(item)}
                 aria-label="완료"
               />
             {/if}
             <span class:done={item.done}>{item.title}</span>
-            {#if item.calendarId === LOCAL_CALENDAR}
-              <button class="del" onclick={() => remove(item.id)} aria-label="삭제">✕</button>
+            {#if item.calendarId === HOLIDAY_CALENDAR}
+              <span class="src">공휴일</span>
             {:else}
-              <!-- 여기서 지워도 다음 동기화 때 다시 생긴다. 구글 쪽 수정은 양방향(P3)에서 -->
-              <span class="src" title="가져온 항목은 아직 여기서 수정할 수 없습니다"
-                >{item.calendarId === HOLIDAY_CALENDAR ? '공휴일' : '구글'}</span
-              >
+              {#if isGoogle(item)}<span class="src">구글</span>{/if}
+              <button class="del" onclick={() => remove(item)} aria-label="삭제">✕</button>
             {/if}
           </li>
         {:else}
@@ -391,11 +415,14 @@
         {#if draftKind === 'event'}
           <input type="time" bind:value={draftTime} />
         {/if}
-        <input placeholder="제목" bind:value={draft} />
-        <button type="submit">추가</button>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input placeholder="제목" bind:value={draft} autofocus />
+        <button type="submit" disabled={busy}>추가</button>
       </form>
-    </section>
-  {/if}
+      {#if error}<p class="hint err">{error}</p>{/if}
+      {#if !gs.connected}<p class="hint">구글에 연결하지 않아 이 컴퓨터에만 저장됩니다.</p>{/if}
+    </div>
+  </dialog>
 </main>
 
 <style>
@@ -503,7 +530,7 @@
     padding: 0.35rem 0.5rem;
   }
 
-  .settings {
+  dialog {
     width: min(28rem, 90vw);
     padding: 0;
     border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
@@ -511,7 +538,7 @@
     background: Canvas;
     color: inherit;
   }
-  .settings::backdrop {
+  dialog::backdrop {
     background: rgba(0, 0, 0, 0.45);
   }
   .sheet {
@@ -568,19 +595,12 @@
     color: #d33;
   }
 
-  .editor {
-    margin-top: 0.75rem;
-  }
-  .editor h2 {
-    font-size: 0.95rem;
-    margin: 0 0 0.4rem;
-  }
-  .editor ul {
+  .day ul {
     list-style: none;
-    margin: 0 0 0.5rem;
+    margin: 0.4rem 0 0.8rem;
     padding: 0;
   }
-  .editor li {
+  .day li {
     display: flex;
     align-items: center;
     gap: 0.4rem;
@@ -614,6 +634,6 @@
   }
   form input[placeholder='제목'] {
     flex: 1;
-    max-width: 20rem;
+    min-width: 0;
   }
 </style>

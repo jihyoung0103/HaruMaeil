@@ -230,27 +230,77 @@ async fn access_token() -> Result<String, String> {
 
 // ---------- API 공통 ----------
 
-/// 토큰 달고 GET 해서 JSON으로 푼다. 실패하면 구글이 준 본문을 그대로 에러에 싣는다
+/// 토큰 달고 보내서 JSON으로 푼다. 실패하면 구글이 준 본문을 그대로 에러에 싣는다
 /// (API 사용 설정이 꺼져 있다 같은 원인이 거기 적혀 온다).
-async fn get_json<T: serde::de::DeserializeOwned>(
-    http: &reqwest::Client,
+async fn send_json<T: serde::de::DeserializeOwned>(
+    req: reqwest::RequestBuilder,
     token: &str,
-    url: &str,
-    query: &[(&str, String)],
 ) -> Result<T, String> {
-    let res = http
-        .get(url)
-        .bearer_auth(token)
-        .query(query)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let res = req.bearer_auth(token).send().await.map_err(|e| e.to_string())?;
     let status = res.status();
     let body = res.text().await.map_err(|e| e.to_string())?;
     if !status.is_success() {
         return Err(format!("구글 API {status}: {body}"));
     }
     serde_json::from_str(&body).map_err(|e| e.to_string())
+}
+
+async fn get_json<T: serde::de::DeserializeOwned>(
+    http: &reqwest::Client,
+    token: &str,
+    url: &str,
+    query: &[(&str, String)],
+) -> Result<T, String> {
+    send_json(http.get(url).query(query), token).await
+}
+
+/// reqwest의 json 기능은 oauth2가 켜주지 않아서 본문을 직접 싣는다
+fn with_json(req: reqwest::RequestBuilder, body: serde_json::Value) -> reqwest::RequestBuilder {
+    req.header("Content-Type", "application/json")
+        .body(body.to_string())
+}
+
+fn enc(s: &str) -> String {
+    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+/// 로컬 id("gcal:<캘린더>:<일정>", "gtask:<목록>:<할 일>")를 그 항목의 API 주소로.
+/// 캘린더 id(메일 주소)·목록 id·항목 id 어디에도 ':'는 안 들어간다.
+fn item_url(id: &str) -> Result<String, String> {
+    if let Some((cal, ev)) = id.strip_prefix("gcal:").and_then(|r| r.rsplit_once(':')) {
+        Ok(format!(
+            "https://www.googleapis.com/calendar/v3/calendars/{}/events/{}",
+            enc(cal),
+            enc(ev)
+        ))
+    } else if let Some((list, task)) = id.strip_prefix("gtask:").and_then(|r| r.split_once(':')) {
+        Ok(format!(
+            "https://tasks.googleapis.com/tasks/v1/lists/{}/tasks/{}",
+            enc(list),
+            enc(task)
+        ))
+    } else {
+        Err(format!("구글 항목이 아닙니다: {id}"))
+    }
+}
+
+/// 구글에서 지운다. 이미 없으면(404, 410) 지운 것으로 친다 — 로컬에서도 지워야 하니까
+#[tauri::command]
+pub async fn google_delete(id: String) -> Result<(), String> {
+    let url = item_url(&id)?;
+    let token = access_token().await?;
+    let res = http()?
+        .delete(url)
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = res.status();
+    if status.is_success() || status.as_u16() == 404 || status.as_u16() == 410 {
+        return Ok(());
+    }
+    let body = res.text().await.unwrap_or_default();
+    Err(format!("구글 API {status}: {body}"))
 }
 
 // ---------- 캘린더 ----------
@@ -269,7 +319,7 @@ struct GEvent {
 
 /// colors.get — colorId → 색. 구글 캘린더 화면 이름으로는 1 라벤더, 2 세이지, 3 포도, 4 플라밍고,
 /// 5 바나나, 6 귤, 7 공작, 8 흑연, 9 블루베리, 10 바질, 11 토마토
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct GColors {
     #[serde(default)]
     event: std::collections::HashMap<String, GColor>,
@@ -336,27 +386,81 @@ pub struct GoogleEvents {
     pub events: Vec<RemoteEvent>,
 }
 
-/// time_min~time_max 구간의 기본 캘린더 일정. 반복 일정은 펼쳐서(singleEvents) 받는다.
-#[tauri::command]
-pub async fn google_events(time_min: String, time_max: String) -> Result<GoogleEvents, String> {
-    let token = access_token().await?;
-    let http = http()?;
-
+async fn primary_calendar(http: &reqwest::Client, token: &str) -> Result<RemoteCalendar, String> {
     let entry: GCalendarListEntry = get_json(
-        &http,
-        &token,
+        http,
+        token,
         "https://www.googleapis.com/calendar/v3/users/me/calendarList/primary",
         &[],
     )
     .await?;
-    let calendar = RemoteCalendar {
+    Ok(RemoteCalendar {
         id: format!("gcal:{}", entry.id),
         name: entry
             .summary_override
             .or(entry.summary)
             .unwrap_or_else(|| "구글 캘린더".to_string()),
         color: entry.background_color,
+    })
+}
+
+/// 취소됐거나 시작이 없는 일정은 None
+fn to_remote_event(cal_id: &str, e: GEvent, palette: &GColors) -> Option<RemoteEvent> {
+    if e.status.as_deref() == Some("cancelled") {
+        return None;
+    }
+    let start = e.start?;
+    let all_day = start.date.is_some();
+    Some(RemoteEvent {
+        id: format!("{cal_id}:{}", e.id),
+        title: e.summary.unwrap_or_else(|| "(제목 없음)".to_string()),
+        start: start.date_time.or(start.date)?,
+        end: e.end.and_then(|t| t.date_time.or(t.date)),
+        all_day,
+        color: e
+            .color_id
+            .as_ref()
+            .and_then(|id| palette.event.get(id))
+            .map(|c| c.background.clone()),
+    })
+}
+
+/// 기본 캘린더에 일정을 만든다. start/end는 종일이면 YYYY-MM-DD(end는 다음날), 아니면 RFC3339.
+/// 동기화와 같은 모양으로 돌려줘서 프런트가 같은 변환을 쓴다.
+#[tauri::command]
+pub async fn google_add_event(
+    title: String,
+    start: String,
+    end: String,
+    all_day: bool,
+) -> Result<GoogleEvents, String> {
+    let token = access_token().await?;
+    let http = http()?;
+    let time = |v: String| {
+        if all_day {
+            serde_json::json!({ "date": v })
+        } else {
+            serde_json::json!({ "dateTime": v })
+        }
     };
+    let body = serde_json::json!({ "summary": title, "start": time(start), "end": time(end) });
+    let created: GEvent = send_json(with_json(http.post(EVENTS_URL), body), &token).await?;
+    let calendar = primary_calendar(&http, &token).await?;
+    let event = to_remote_event(&calendar.id, created, &GColors::default())
+        .ok_or("구글이 만든 일정을 돌려주지 않았습니다")?;
+    Ok(GoogleEvents {
+        calendar,
+        events: vec![event],
+    })
+}
+
+/// time_min~time_max 구간의 기본 캘린더 일정. 반복 일정은 펼쳐서(singleEvents) 받는다.
+#[tauri::command]
+pub async fn google_events(time_min: String, time_max: String) -> Result<GoogleEvents, String> {
+    let token = access_token().await?;
+    let http = http()?;
+
+    let calendar = primary_calendar(&http, &token).await?;
     let palette: GColors = get_json(
         &http,
         &token,
@@ -381,30 +485,12 @@ pub async fn google_events(time_min: String, time_max: String) -> Result<GoogleE
         }
         let parsed: Paged<GEvent> = get_json(&http, &token, EVENTS_URL, &query).await?;
 
-        for e in parsed.items {
-            if e.status.as_deref() == Some("cancelled") {
-                continue;
-            }
-            let Some(start) = e.start.as_ref() else {
-                continue;
-            };
-            let all_day = start.date.is_some();
-            let Some(at) = start.date_time.clone().or_else(|| start.date.clone()) else {
-                continue;
-            };
-            out.push(RemoteEvent {
-                id: format!("{}:{}", calendar.id, e.id),
-                title: e.summary.unwrap_or_else(|| "(제목 없음)".to_string()),
-                start: at,
-                end: e.end.and_then(|t| t.date_time.or(t.date)),
-                all_day,
-                color: e
-                    .color_id
-                    .as_ref()
-                    .and_then(|id| palette.event.get(id))
-                    .map(|c| c.background.clone()),
-            });
-        }
+        out.extend(
+            parsed
+                .items
+                .into_iter()
+                .filter_map(|e| to_remote_event(&calendar.id, e, &palette)),
+        );
 
         page = parsed.next_page_token;
         if page.is_none() {
@@ -525,16 +611,50 @@ pub async fn google_tasks(due_min: String, due_max: String) -> Result<GoogleTask
         }
     }
     Ok(GoogleTasks {
-        lists: lists
-            .into_iter()
-            .map(|l| RemoteCalendar {
-                id: format!("gtask:{}", l.id),
-                name: l.title.unwrap_or_else(|| "할 일".to_string()),
-                color: None,
-            })
-            .collect(),
+        lists: lists.into_iter().map(list_calendar).collect(),
         tasks: out,
     })
+}
+
+fn list_calendar(l: GTaskList) -> RemoteCalendar {
+    RemoteCalendar {
+        id: format!("gtask:{}", l.id),
+        name: l.title.unwrap_or_else(|| "할 일".to_string()),
+        color: None,
+    }
+}
+
+/// 기본 할 일 목록에 넣는다. due는 YYYY-MM-DD (구글은 날짜만 쓴다)
+#[tauri::command]
+pub async fn google_add_task(title: String, due: String) -> Result<GoogleTasks, String> {
+    let token = access_token().await?;
+    let http = http()?;
+    // 목록 id가 있어야 로컬 id를 동기화 때와 똑같이 만든다
+    let list: GTaskList = get_json(&http, &token, &format!("{TASKLISTS_URL}/@default"), &[]).await?;
+    let url = format!("https://tasks.googleapis.com/tasks/v1/lists/{}/tasks", enc(&list.id));
+    let body = serde_json::json!({ "title": title, "due": format!("{due}T00:00:00.000Z") });
+    let created: GTask = send_json(with_json(http.post(url), body), &token).await?;
+    let task = to_remote_task(&list.id, created).ok_or("구글이 만든 할 일을 돌려주지 않았습니다")?;
+    Ok(GoogleTasks {
+        lists: vec![list_calendar(list)],
+        tasks: vec![task],
+    })
+}
+
+#[tauri::command]
+pub async fn google_set_done(id: String, done: bool) -> Result<(), String> {
+    if !id.starts_with("gtask:") {
+        return Err(format!("구글 할 일이 아닙니다: {id}"));
+    }
+    let url = item_url(&id)?;
+    let token = access_token().await?;
+    let status = if done { "completed" } else { "needsAction" };
+    let _: serde_json::Value = send_json(
+        with_json(http()?.patch(url), serde_json::json!({ "status": status })),
+        &token,
+    )
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -595,6 +715,20 @@ mod tests {
         assert!(super::to_remote_task("L", task(r#"{"id":"a","title":"x"}"#)).is_none());
         let deleted = r#"{"id":"b","title":"x","due":"2026-09-01T00:00:00.000Z","deleted":true}"#;
         assert!(super::to_remote_task("L", task(deleted)).is_none());
+    }
+
+    #[test]
+    fn item_url_from_local_id() {
+        assert_eq!(
+            super::item_url("gcal:me@gmail.com:abc_20260925T010000Z").unwrap(),
+            "https://www.googleapis.com/calendar/v3/calendars/me%40gmail%2Ecom/events/abc%5F20260925T010000Z"
+        );
+        assert_eq!(
+            super::item_url("gtask:L1:t1").unwrap(),
+            "https://tasks.googleapis.com/tasks/v1/lists/L1/tasks/t1"
+        );
+        assert!(super::item_url("holiday:kr:2026-10-03").is_err());
+        assert!(super::item_url("local-uuid").is_err());
     }
 
     #[test]

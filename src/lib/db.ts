@@ -66,6 +66,9 @@ const UPSERT_ITEM = `INSERT INTO items (id, calendar_id, title, kind, at, end_at
        at=excluded.at, end_at=excluded.end_at, done=excluded.done, color=excluded.color,
        all_day=excluded.all_day`;
 
+const UPSERT_CALENDAR = `INSERT INTO calendars (id, name, color) VALUES ($1,$2,$3)
+       ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color`;
+
 async function write(conn: Database, item: DayItem): Promise<void> {
   const at = (item.kind === 'task' ? item.due : item.start)?.getTime();
   // 스키마는 날짜 없는 항목을 허용하지만, 그걸 보여줄 곳(TODO P2-9 목록 패널)이 생기기 전까지는 막는다
@@ -103,17 +106,21 @@ export async function replaceCalendars(
   const [lo, hi] = bounds(from, to);
   const conn = await db();
   for (const c of calendars) {
-    await conn.execute(
-      `INSERT INTO calendars (id, name, color) VALUES ($1,$2,$3)
-       ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color`,
-      [c.id, c.name, c.color]
-    );
+    await conn.execute(UPSERT_CALENDAR, [c.id, c.name, c.color]);
     await conn.execute(`DELETE FROM items WHERE calendar_id = $3 AND ${OVERLAPS}`, [
       hi,
       lo,
       c.id
     ]);
   }
+  for (const item of items) await write(conn, item);
+  await emit(ITEMS_CHANGED);
+}
+
+/** 원격에 막 만든 항목을 넣는다. 한 번도 동기화 안 했으면 캘린더 행이 없으니 같이 넣는다 */
+export async function saveRemote(calendars: Calendar[], items: DayItem[]): Promise<void> {
+  const conn = await db();
+  for (const c of calendars) await conn.execute(UPSERT_CALENDAR, [c.id, c.name, c.color]);
   for (const item of items) await write(conn, item);
   await emit(ITEMS_CHANGED);
 }
