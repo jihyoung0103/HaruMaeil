@@ -38,6 +38,9 @@ fn emit_holiday_key() {
 }
 
 fn main() {
+    // 위에서 rerun-if-changed를 하나라도 찍으면 cargo는 그 파일만 본다. 아이콘을 바꿔도
+    // exe에 박히는 아이콘 리소스가 안 바뀌어서 따로 걸어둔다
+    println!("cargo:rerun-if-changed=icons");
     emit_google_credentials();
     emit_holiday_key();
     tauri_build::build()
