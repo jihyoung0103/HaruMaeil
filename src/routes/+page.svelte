@@ -3,7 +3,8 @@
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import MonthGrid from '$lib/MonthGrid.svelte';
-  import DayPanel from '$lib/DayPanel.svelte';
+  import Agenda from '$lib/Agenda.svelte';
+  import About from '$lib/About.svelte';
   import {
     monthCells,
     coversDay,
@@ -43,13 +44,19 @@
   let draftKind = $state<'event' | 'task'>('event');
   let draftTime = $state('');
 
-  // 사이드 패널은 지금 오늘을 보여준다. 다른 달로 넘겨도 오늘 항목이 원본에 남도록 읽는 구간에 오늘을 포함한다
-  // ponytail: 자정을 넘기면 now가 안 바뀐다 — P1-5(15분 타이머)에서 같이 처리
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // 읽는 구간: 보고 있는 달 앞뒤 3개월. 격자 42칸도 이 안에 든다. 오른쪽 일정 목록이 이 구간을
+  // 스크롤하다 다른 달로 넘어가면 달이 바뀌고 구간도 따라 옮겨간다
+  const winFrom = $derived(new Date(year, month - 1 - 3, 1));
+  const winTo = $derived(new Date(year, month + 3, 0));
+  // 실제로 읽어 둔 구간 — 일정 목록은 이걸 그린다 (읽기 전에 그리면 비어 보인다)
+  let loaded = $state<{ from: Date; to: Date } | null>(null);
 
   async function reload() {
+    const from = winFrom;
+    const to = winTo;
     try {
-      await loadItems(cells[0] < today ? cells[0] : today, cells[41] > today ? cells[41] : today);
+      await loadItems(from, to);
+      loaded = { from, to };
       error = '';
     } catch (e) {
       error = String(e);
@@ -59,7 +66,7 @@
   $effect(() => {
     reload();
     // 공휴일은 구글 연결과 상관없이 받는다
-    ensureHolidays(cells[0], cells[41]).then(
+    ensureHolidays(winFrom, winTo).then(
       () => (holidayError = ''),
       (e) => (holidayError = String(e))
     );
@@ -124,16 +131,31 @@
     }
   }
 
+  // 헤더로 달을 옮기면 일정 목록도 그리로 스크롤. 처음엔 오늘
+  let jump = $state<{ to: Date }>({ to: new Date(now.getFullYear(), now.getMonth(), now.getDate()) });
+
   function moveMonth(delta: number) {
     const d = new Date(year, month - 1 + delta, 1);
     year = d.getFullYear();
     month = d.getMonth() + 1;
+    jump = { to: d };
   }
 
   function goToday() {
     const d = new Date();
     year = d.getFullYear();
     month = d.getMonth() + 1;
+    jump = { to: new Date(d.getFullYear(), d.getMonth(), d.getDate()) };
+  }
+
+  // 일정 목록 맨 위에 걸린 날 — 격자에 옅게 표시하고, 다른 달로 넘어가면 격자도 그 달로
+  let focused = $state<Date | null>(null);
+  function followAgenda(y: number, m: number, day: Date | null) {
+    focused = day;
+    if (y !== year || m !== month) {
+      year = y;
+      month = m;
+    }
   }
 
   // ---- 구글 연동 ----
@@ -194,53 +216,124 @@
     return rtf.format(-Math.floor(s / 86400), 'day'); // 어제, 그저께, N일 전
   }
 
+  // ---- 자동 동기화 (P1-4) ----
+  // 달 단위로 언제 가져왔는지 기억해서, 최근 5분 안에 가져온 달은 건너뛴다 (달을 왔다 갔다 할 때)
+  const FRESH = 5 * 60_000;
+  const syncedAt = new Map<string, number>(); // 'YYYY-M' → 가져온 시각
+  let queue: Promise<unknown> = Promise.resolve();
+  // 도는 동안 띠와 목록 위로 빛이 지나간다 (스켈레톤 로더처럼, 단 내용은 그대로 보인 채로)
+  let syncing = $state(false);
+
+  /** from~to가 걸친 달 중 오래된 것만 가져온다. 한 번에 하나씩 — 겹치면 지우고 넣기가 꼬인다 */
+  function syncMonths(from: Date, to: Date, force = false): Promise<void> {
+    const job = queue.then(async () => {
+      const months: Date[] = [];
+      for (let d = new Date(from.getFullYear(), from.getMonth(), 1); d <= to; d = new Date(d.getFullYear(), d.getMonth() + 1, 1))
+        months.push(d);
+      const key = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}`;
+      // 앞에서 기다린 동기화가 이미 가져왔을 수 있어서 차례가 왔을 때 본다
+      const stale = months.filter((d) => force || !(Date.now() - (syncedAt.get(key(d)) ?? 0) < FRESH));
+      if (!stale.length) return;
+      const a = stale[0];
+      const b = stale[stale.length - 1];
+      syncing = true;
+      const t0 = Date.now();
+      try {
+        recordSync(await syncGoogle(a, new Date(b.getFullYear(), b.getMonth() + 1, 0)));
+      } finally {
+        // 금방 끝나면 깜빡이고 말아서 빛이 한 번은 다 지나가게 (애니메이션 1.3초)
+        await new Promise((r) => setTimeout(r, Math.max(0, 1300 - (Date.now() - t0))));
+        syncing = false;
+      }
+      const at = Date.now();
+      for (const d of months) if (d >= a && d <= b) syncedAt.set(key(d), at);
+    });
+    queue = job.catch(() => {});
+    return job;
+  }
+
+  // 자동은 실패해도 조용히 — 이전 데이터가 남아 있고 "마지막 동기화 N분 전"이 오래돼 보인다
+  const autoSync = (from: Date, to: Date) =>
+    syncMonths(from, to).catch((e) => console.warn('자동 동기화 실패', e));
+
+  // 앱 켤 때(연결 확인되면) + 달 이동할 때. 빠르게 넘기면 멈추고 0.5초 뒤에만
+  $effect(() => {
+    if (!gs.connected) return;
+    const from = winFrom;
+    const to = winTo;
+    const t = setTimeout(() => autoSync(from, to), 500);
+    return () => clearTimeout(t);
+  });
+
+  // 켜둔 동안 15분마다 — 폰에서 바꾼 게 위젯에도 오게. 위젯은 이번 달을 보니 그 달도
+  $effect(() => {
+    if (!gs.connected) return;
+    const t = setInterval(() => {
+      autoSync(winFrom, winTo);
+      const n = new Date();
+      autoSync(new Date(n.getFullYear(), n.getMonth() - 1, 1), new Date(n.getFullYear(), n.getMonth() + 2, 0));
+    }, 15 * 60_000);
+    return () => clearInterval(t);
+  });
+
   // 연결 직후 바로 한 번 가져온다. 안 그러면 연결했는데 화면이 그대로라 실패한 줄 안다
   const connect = () =>
     run('연결', async () => {
       await googleConnect();
-      recordSync(await syncGoogle(cells[0], cells[41]));
+      await syncMonths(winFrom, winTo, true);
       return '';
     });
 
   const disconnect = () =>
     run('해제', async () => {
       await googleDisconnect();
+      syncedAt.clear();
       recordSync(null);
       return '연결을 해제했습니다.';
     });
 
   const sync = () =>
     run('동기화', async () => {
-      recordSync(await syncGoogle(cells[0], cells[41]));
+      await syncMonths(winFrom, winTo, true);
       return ''; // 결과는 "마지막 동기화" 줄이 보여준다
     });
 
-  // ---- 왼쪽 사이드바 ----
-  // 열림 여부는 이 PC 화면 취향이라 localStorage면 충분
-  const NAV_OPEN = 'harumaeil.navOpen';
-  let navOpen = $state(
-    (() => {
-      try {
-        return localStorage.getItem(NAV_OPEN) !== '0'; // 처음엔 열어서 메뉴가 있다는 걸 보여준다
-      } catch {
-        return false;
-      }
-    })()
-  );
-  function toggleNav() {
-    navOpen = !navOpen;
+  // ---- 양쪽 사이드바 ----
+  // 열림 여부는 이 PC 화면 취향이라 localStorage면 충분. 처음엔 열어서 있다는 걸 보여준다
+  const isOpen = (key: string) => {
     try {
-      localStorage.setItem(NAV_OPEN, navOpen ? '1' : '0');
+      return localStorage.getItem(key) !== '0';
+    } catch {
+      return true;
+    }
+  };
+  const remember = (key: string, open: boolean) => {
+    try {
+      localStorage.setItem(key, open ? '1' : '0');
     } catch {
       // 저장 못 해도 이번 실행에서는 유지된다
     }
+  };
+  let navOpen = $state(isOpen('harumaeil.navOpen'));
+  let agendaOpen = $state(isOpen('harumaeil.agendaOpen'));
+  function toggleNav() {
+    navOpen = !navOpen;
+    remember('harumaeil.navOpen', navOpen);
+  }
+  function toggleAgenda() {
+    agendaOpen = !agendaOpen;
+    remember('harumaeil.agendaOpen', agendaOpen);
   }
 
   // ---- 설정 팝업 ----
   // <dialog>를 쓰면 Esc로 닫기, 바깥 어둡게, 포커스 가두기가 브라우저 기본으로 따라온다
   let settings: HTMLDialogElement;
-  // 날짜를 누르면 뜨는 팝업 — 그날 항목 보기·지우기와 추가
+  // 날짜를 누르면 뜨는 팝업 — 그날 항목 보기·지우기와 추가. 격자와 일정 목록 둘 다 연다
   let dayDlg: HTMLDialogElement;
+  function openDay(d: Date) {
+    selected = d;
+    dayDlg.showModal();
+  }
 
   // ---- 창 버튼 ----
   // 기본 타이틀 바를 껐으니 헤더가 대신한다. 최대화 상태에 따라 □/❐ 아이콘을 바꾼다
@@ -282,7 +375,7 @@
   }
 </script>
 
-<main>
+<main class:syncing>
   <!-- 헤더가 타이틀 바를 겸한다: 빈 곳을 잡고 창 이동, 더블클릭으로 최대화.
        Tauri는 속성이 붙은 요소 자체를 잡았을 때만 끌기 때문에 제목에도 따로 붙인다 -->
   <header data-tauri-drag-region>
@@ -293,6 +386,9 @@
     <h1 data-tauri-drag-region>{year}년 {month}월</h1>
     <button class="icon" onclick={() => moveMonth(1)} aria-label="다음 달">&#xE76C;</button>
     <button class="today" onclick={goToday}>오늘</button>
+    <button class="icon" onclick={toggleAgenda} aria-label="일정 목록" aria-expanded={agendaOpen}
+      >&#xE90D;</button
+    >
 
     <!-- 아이콘은 윈도우가 자기 창 버튼에 쓰는 글꼴 그대로 (Win11 Segoe Fluent Icons, Win10 Segoe MDL2 Assets) -->
     <div class="caption">
@@ -327,17 +423,24 @@
         {month}
         items={itemStore.items}
         {selected}
+        {focused}
         weekStart={prefs.weekStart}
-        onDayClick={(d) => {
-          selected = d;
-          dayDlg.showModal();
-        }}
+        onDayClick={openDay}
       />
     </div>
-    <!-- 이번 단계는 오늘 고정. 월 격자에서 날짜 누르면 바뀌게 하는 건 다음 단계 -->
-    <div class="panel-wrap">
-      <DayPanel day={today} items={itemStore.items} />
-    </div>
+    <!-- 보고 있는 달의 일정 목록. 닫히는 방식은 왼쪽 사이드바와 같다 -->
+    <aside class="panel-wrap" class:open={agendaOpen} aria-label="일정 목록">
+      {#if loaded}
+        <Agenda
+          from={loaded.from}
+          to={loaded.to}
+          items={itemStore.items}
+          {jump}
+          onDayClick={openDay}
+          onFocus={followAgenda}
+        />
+      {/if}
+    </aside>
   </div>
 
   <!-- 바깥(어두운 부분)을 누르면 닫는다. dialog 자체가 클릭 대상이면 바깥을 누른 것 -->
@@ -387,7 +490,7 @@
           <button onclick={connect} disabled={busy || !gs.hasClientId}>
             {gs.connected ? '다시 연결' : '연결하기'}
           </button>
-          <button onclick={sync} disabled={busy || !gs.connected}>이 달 가져오기</button>
+          <button onclick={sync} disabled={busy || !gs.connected}>지금 새로고침</button>
           <button onclick={disconnect} disabled={busy || !gs.connected}>연결 해제</button>
         </div>
 
@@ -426,6 +529,11 @@
             : '위젯은 평소 바탕화면 아이콘 뒤에 있어 클릭을 받지 않습니다. 옮기려면 잠깐 떼어냅니다.'}
         </p>
         {#if widgetError}<p class="hint err">{widgetError}</p>{/if}
+      </section>
+
+      <section>
+        <h3>프로그램 정보</h3>
+        <About />
       </section>
     </div>
   </dialog>
@@ -607,13 +715,57 @@
     margin-top: auto;
   }
 
+  /* 오른쪽 일정 목록 — 왼쪽 사이드바처럼 폭으로 접는다 */
   .panel-wrap {
-    width: 15rem;
     flex-shrink: 0;
     min-height: 0;
-    --panel-bg: var(--layer);
-    border: 1px solid var(--stroke);
+    width: 0;
+    margin-left: -0.75rem;
+    overflow: hidden;
+    visibility: hidden;
+    background: var(--layer);
+    border: 1px solid transparent;
     border-radius: 8px;
+    box-sizing: border-box;
+    transition:
+      width 0.15s ease,
+      margin-left 0.15s ease,
+      visibility 0.15s;
+  }
+  .panel-wrap.open {
+    width: 20rem;
+    margin-left: 0;
+    visibility: visible;
+    border-color: var(--stroke);
+  }
+  /* 동기화 중 — 띠·목록 줄 위로 옅은 빛이 왼쪽에서 오른쪽으로 지나간다 */
+  main.syncing :global(.bar),
+  main.syncing :global(.agenda li) {
+    background-image: linear-gradient(
+      100deg,
+      transparent 30%,
+      color-mix(in srgb, CanvasText 16%, transparent) 50%,
+      transparent 70%
+    );
+    background-size: 250% 100%;
+    background-repeat: no-repeat;
+    animation: shimmer 1.3s linear infinite;
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    main.syncing :global(.bar),
+    main.syncing :global(.agenda li) {
+      animation: none;
+      background-image: none;
+      opacity: 0.6;
+    }
   }
   .grid-wrap :global(.grid) {
     border-radius: 8px;
@@ -658,6 +810,9 @@
     font-weight: 600;
     margin: 0 0.4rem;
     font-variant-numeric: tabular-nums;
+    /* 달마다 글자 폭이 달라(9월·12월) 옆 화살표가 움직이지 않게 가장 긴 폭으로 고정하고 가운데 */
+    min-width: 6.4em;
+    text-align: center;
   }
 
   /* Fluent 표준 컨트롤: 옅은 면 + 아래쪽이 조금 진한 테두리 */

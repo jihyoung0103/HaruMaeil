@@ -2,16 +2,16 @@
   import { listen } from '@tauri-apps/api/event';
   import MonthGrid from '$lib/MonthGrid.svelte';
   import DayPanel from '$lib/DayPanel.svelte';
-  import { monthCells } from '$lib/calendar';
+  import { monthCells, parseWhen } from '$lib/calendar';
   import { ITEMS_CHANGED } from '$lib/db';
   import { itemStore, loadItems } from '$lib/items.svelte';
   import { prefs } from '$lib/prefs.svelte';
+  import { today as todayKey } from '$lib/today.svelte';
 
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  // ponytail: 자정을 넘기면 안 바뀐다 — P1-5(15분 타이머)에서 같이 처리
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  // 자정·월말을 넘기면 오늘과 달이 따라 바뀐다 (위젯은 달을 넘기는 버튼이 없다)
+  const today = $derived(parseWhen(todayKey.key));
+  const year = $derived(today.getFullYear());
+  const month = $derived(today.getMonth() + 1);
 
   // 주 시작 설정은 메인 창에서 바꾸면 storage 이벤트로 여기도 바뀐다
   const cells = $derived(monthCells(year, month, prefs.weekStart));
@@ -25,7 +25,10 @@
   }
 
   $effect(() => {
+    void cells; // 달이 바뀌면 다시 읽는다
     reload();
+  });
+  $effect(() => {
     const un = listen(ITEMS_CHANGED, reload);
     return () => void un.then((f) => f());
   });

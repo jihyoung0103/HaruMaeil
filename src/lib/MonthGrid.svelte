@@ -11,6 +11,7 @@
     type DayItem,
     type WeekStart
   } from './calendar';
+  import { today } from './today.svelte';
 
   let {
     year,
@@ -18,6 +19,7 @@
     items = [],
     compact = false,
     selected = null,
+    focused = null,
     weekStart = 0,
     onDayClick
   }: {
@@ -26,13 +28,14 @@
     items?: DayItem[];
     compact?: boolean;
     selected?: Date | null;
+    /** 일정 목록이 지금 보고 있는 날 — 선택보다 옅게 */
+    focused?: Date | null;
     weekStart?: WeekStart;
     onDayClick?: (date: Date) => void;
   } = $props();
 
   const NAMES = ['일', '월', '화', '수', '목', '금', '토'];
   const weekdays = $derived(Array.from({ length: 7 }, (_, i) => (i + weekStart) % 7));
-  const today = ymd(new Date());
 
   // 한 주 줄에 막대가 몇 줄 들어가는지 — 주 줄 높이, 날짜 숫자 자리, 막대 한 줄 높이를 실제로 잰다.
   // 글자 크기가 폭(cqw)에 따라 바뀌어서 상수로 어림하면 막대가 잘리고 "+n"이 사라진다.
@@ -53,6 +56,7 @@
     `var(--num-h) ${lanes > 1 ? `repeat(${lanes - 1}, var(--lane-h))` : ''} 1fr`;
 
   const selectedKey = $derived(selected ? ymd(selected) : null);
+  const focusedKey = $derived(focused ? ymd(focused) : null);
 
   const cells = $derived(monthCells(year, month, weekStart));
   const weeks = $derived(Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7)));
@@ -70,7 +74,7 @@
 
   <div class="head">
     {#each weekdays as dow}
-      <div class:sun={dow === 0} class:sat={dow === 6}>{NAMES[dow]}</div>
+      <div class:sun={dow === 0}>{NAMES[dow]}</div>
     {/each}
   </div>
 
@@ -89,10 +93,10 @@
           class="cell"
           style:grid-column={c + 1}
           class:other={!inMonth(date)}
-          class:today={key === today}
+          class:today={key === today.key}
           class:sel={key === selectedKey}
+          class:focus={key === focusedKey}
           class:sun={date.getDay() === 0 || holidays.has(key)}
-          class:sat={date.getDay() === 6 && !holidays.has(key)}
           class:onbar={bars[w].some((b) => b.lane === 0 && c >= b.col && c < b.col + b.span)}
           onclick={() => onDayClick?.(date)}
         >
@@ -200,7 +204,7 @@
   }
   .cell:hover,
   .cell:focus-visible {
-    /* currentColor면 일·토요일 칸이 빨강·파랑으로 물든다 */
+    /* currentColor면 일요일 칸이 빨갛게 물든다 */
     background: color-mix(in srgb, CanvasText 8%, var(--cell-bg, Canvas));
     outline: none;
   }
@@ -212,9 +216,6 @@
   }
   .sun {
     color: #d33;
-  }
-  .sat {
-    color: #36c;
   }
 
   /* 오늘 동그라미가 한 자리·두 자리 모두 원이 되게 폭 = 줄 높이 */
@@ -229,7 +230,7 @@
     border-radius: 999px;
     font-variant-numeric: tabular-nums;
   }
-  /* 띠 색 위에선 빨강·파랑 숫자가 묻힌다. 일·토요일은 머리글이 알려준다 */
+  /* 띠 색 위에선 빨간 숫자가 묻힌다. 일요일은 머리글이 알려준다 */
   .onbar .num {
     color: CanvasText;
   }
@@ -241,6 +242,15 @@
   /* 선택 테두리는 칸 위에 얹는 층으로. 칸에 직접 그리면 나중에 그려지는 띠가 덮는다 */
   .cell {
     position: relative;
+  }
+  .focus::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sel, #39f) 70%, transparent);
+    background: color-mix(in srgb, var(--sel, #39f) 7%, transparent);
   }
   .sel::after {
     content: '';
@@ -256,8 +266,13 @@
     pointer-events: none;
     /* 칸 폭을 꽉 채운다. 위아래 1px만 띄워 줄끼리 붙지 않게 */
     margin: 0 0 1px;
-    --pl: 0.3rem;
-    padding: 0 0.3rem 0 var(--pl);
+    /* 왼쪽(숫자 앞 여백)과 오른쪽(시각 뒤 여백)이 같아 보이게 */
+    --pr: 0.5rem;
+    --pl: var(--pr);
+    padding: 0 var(--pr) 0 var(--pl);
+    /* 줄 높이만으론 글자가 위로 붙는다 — 격자 줄이 늘어나면 막대도 늘어나서. 늘어난 높이 안에서 가운데로 */
+    display: flex;
+    align-items: center;
     border-radius: 3px;
     font-size: var(--bar-size);
     line-height: calc(var(--lane-h) - 1px);
@@ -274,9 +289,11 @@
   /* [제목 … 시각]. 여러 날 막대는 첫 칸 폭 안에만 — 숫자 줄에선 다음 칸 숫자와 겹치고,
      아래 줄에서도 시각이 막대 맨 끝(며칠 뒤)에 가 있으면 어느 날 시각인지 헷갈린다 */
   .label {
+    flex: 1;
+    min-width: 0;
     display: flex;
     gap: 0.35em;
-    max-width: calc((100% + var(--pl) + 0.3rem) / var(--span) - var(--pl) - 0.3rem);
+    max-width: calc((100% + var(--pl) + var(--pr)) / var(--span) - var(--pl) - var(--pr));
   }
   .title {
     flex: 1;

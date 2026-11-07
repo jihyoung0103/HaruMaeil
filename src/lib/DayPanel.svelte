@@ -20,7 +20,6 @@
   <!-- 1. 날짜 -->
   <header
     class:red={day.getDay() === 0 || g.holidays.length > 0}
-    class:blue={day.getDay() === 6 && g.holidays.length === 0}
   >
     <span class="num">{day.getDate()}</span>
     <span class="dow">{DOW[day.getDay()]}</span>
@@ -106,9 +105,6 @@
   }
   .red {
     color: #e5534b;
-  }
-  .blue {
-    color: #4d8ce8;
   }
 
   ul,

@@ -24,6 +24,8 @@ export default defineConfig(() => ({
           port: 1421,
         }
       : undefined,
+    // 앱 정보 화면이 창 아이콘(src-tauri/icons)을 그대로 쓴다. SvelteKit 개발 서버는 기본으로 막는다
+    fs: { allow: ["src-tauri/icons"] },
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],
