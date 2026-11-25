@@ -24,6 +24,8 @@ export interface DayItem {
    * (로컬 할 일 체크 등) 캘린더 색이 항목 자기 색으로 박혀버리지 않게
    */
   calendarColor?: string;
+  /** 조회할 때 붙는 캘린더·할 일 목록 이름 (상세 화면용) */
+  calendarName?: string;
 }
 
 export interface Calendar {
@@ -182,3 +184,35 @@ export function dayGroups(items: DayItem[], day: Date): DayGroups {
 }
 
 // ponytail: 마감 지난 미완료 할 일도 원래 마감일 칸에 그대로. 규칙은 TODO P2-9와 같이 결정.
+
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+/** 11월 8일 (일) */
+export const dayLabel = (d: Date) => `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`;
+
+/** 상세 화면 한 줄 시간 — "11월 8일 (일) · 11:00 – 15:00", 여러 날이면 양끝 날짜 */
+export function whenText(i: DayItem): string {
+  const s = itemDate(i);
+  if (!s) return '';
+  if (i.kind === 'task') return `${dayLabel(s)}${i.allDay ? '' : ` ${hhmm(s)}`} 마감`;
+  const [a, b] = itemDays(i)!;
+  const same = a.getTime() === b.getTime();
+  if (i.allDay) return same ? `${dayLabel(a)} · 종일` : `${dayLabel(a)} – ${dayLabel(b)} · 종일`;
+  if (!i.end) return `${dayLabel(s)} · ${hhmm(s)}`;
+  return same
+    ? `${dayLabel(s)} · ${hhmm(s)} – ${hhmm(i.end)}`
+    : `${dayLabel(s)} ${hhmm(s)} – ${dayLabel(i.end)} ${hhmm(i.end)}`;
+}
+
+/** 목록에서 그날 줄에 붙는 시간 — 여러 날 일정은 그날 몫만 ("~ 15:00", "18:00 –") */
+export function dayTimeText(i: DayItem, day: Date): string {
+  if (i.kind === 'task') return i.allDay ? '할 일' : `${hhmm(i.due!)} 마감`;
+  if (i.allDay) return '종일';
+  const [a, b] = itemDays(i)!;
+  const first = a.getTime() === day.getTime();
+  const last = b.getTime() === day.getTime();
+  if (!i.end) return hhmm(i.start!);
+  if (first && last) return `${hhmm(i.start!)} – ${hhmm(i.end)}`;
+  if (first) return `${hhmm(i.start!)} –`;
+  if (last) return `~ ${hhmm(i.end)}`;
+  return '종일';
+}

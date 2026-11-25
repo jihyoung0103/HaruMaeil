@@ -8,6 +8,8 @@ import {
   layoutWeek,
   hiddenPerDay,
   dayGroups,
+  whenText,
+  dayTimeText,
   HOLIDAY_CALENDAR,
   type DayItem
 } from './calendar.ts';
@@ -129,6 +131,21 @@ ok(hidden.join() === '1,0,0,1,0,0,0', '한 줄만 보일 때 월·목에 하나�
   const g18 = dayGroups(items, d(2026, 9, 18));
   ok(ids(g18.allDay) === 'allDay18', '다음날에는 전날 종일 일정이 번지지 않음');
   ok(g18.timed.length === 0 && g18.tasks.length === 0, '다음날 나머지 비어 있음');
+}
+
+// ---- 상세·목록 시간 글자 ----
+{
+  ok(whenText(ev('a', d(2026, 11, 8, 11), d(2026, 11, 8, 15))) === '11월 8일 (일) · 11:00 – 15:00', '하루 일정');
+  ok(whenText(ev('b', d(2026, 11, 8), d(2026, 11, 9), true)) === '11월 8일 (일) · 종일', '종일 하루 (끝은 다음날 자정)');
+  ok(whenText(ev('c', d(2026, 11, 8), d(2026, 11, 11), true)) === '11월 8일 (일) – 11월 10일 (화) · 종일', '종일 여러 날');
+  ok(whenText(ev('e', d(2026, 11, 8, 23), d(2026, 11, 9, 1))) === '11월 8일 (일) 23:00 – 11월 9일 (월) 1:00', '밤샘');
+  ok(whenText(ev('f', d(2026, 11, 8, 22), d(2026, 11, 9, 0))) === '11월 8일 (일) · 22:00 – 0:00', '자정에 끝나면 하루');
+  ok(whenText(task('t', d(2026, 11, 8), true)) === '11월 8일 (일) 마감', '할 일');
+  const night = ev('n', d(2026, 11, 8, 23), d(2026, 11, 10, 1));
+  ok(dayTimeText(night, d(2026, 11, 8)) === '23:00 –', '여러 날: 첫날');
+  ok(dayTimeText(night, d(2026, 11, 9)) === '종일', '여러 날: 가운데');
+  ok(dayTimeText(night, d(2026, 11, 10)) === '~ 1:00', '여러 날: 마지막 날');
+  ok(dayTimeText(ev('a', d(2026, 11, 8, 11), d(2026, 11, 8, 15)), d(2026, 11, 8)) === '11:00 – 15:00', '하루');
 }
 
 console.log('ok');

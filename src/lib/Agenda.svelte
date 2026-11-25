@@ -2,9 +2,7 @@
   import { tick } from 'svelte';
   import {
     dayGroups,
-    hhmm,
-    itemDate,
-    itemDays,
+    dayTimeText,
     ymd,
     DEFAULT_COLOR,
     HOLIDAY_CALENDAR,
@@ -23,6 +21,8 @@
     items,
     jump = null,
     onDayClick,
+    onDayMenu,
+    onItemClick,
     onFocus
   }: {
     from: Date;
@@ -31,6 +31,8 @@
     /** 새 객체가 올 때마다 그 날짜(없으면 그 달 머리글)로 스크롤 */
     jump?: { to: Date } | null;
     onDayClick?: (d: Date) => void;
+    onDayMenu?: (d: Date, e: MouseEvent) => void;
+    onItemClick?: (i: DayItem) => void;
     /** 목록 맨 위에 걸린 달과 날(달 머리글뿐이면 null) */
     onFocus?: (year: number, month: number, day: Date | null) => void;
   } = $props();
@@ -57,9 +59,8 @@
     return out;
   });
 
-  const color = (i: DayItem) => i.color ?? i.calendarColor ?? DEFAULT_COLOR;
-  const when = (i: DayItem, day: Date) =>
-    i.allDay ? '' : itemDays(i)![0] < day ? '이어서' : hhmm(itemDate(i)!);
+  const color = (i: DayItem) =>
+    i.calendarId === HOLIDAY_CALENDAR ? '#e5534b' : (i.color ?? i.calendarColor ?? DEFAULT_COLOR);
 
   let box: HTMLDivElement;
   // 창은 숨긴 채 시작해서(+page) 처음엔 높이가 0이다. 그땐 스크롤해도 소용없어 높이가 생길 때까지 기다린다
@@ -125,15 +126,29 @@
             class:today={key === today.key}
             class:red={day.getDay() === 0 || holiday}
             onclick={() => onDayClick?.(day)}
+            oncontextmenu={(e) => {
+              if (!onDayMenu) return;
+              e.preventDefault();
+              onDayMenu(day, e);
+            }}
           >
             <span class="num">{day.getDate()}</span>
             <span class="dow">{DOW[day.getDay()]}</span>
           </button>
           <ul>
             {#each rows as i (i.id)}
-              <li style:--c={color(i)} class:done={i.done} class:holiday={i.calendarId === HOLIDAY_CALENDAR}>
-                <span class="title">{i.title}</span>
-                {#if when(i, day)}<span class="time">{when(i, day)}</span>{/if}
+              {@const isHoliday = i.calendarId === HOLIDAY_CALENDAR}
+              <li>
+                <button
+                  class="ev"
+                  style:--c={color(i)}
+                  class:done={i.done}
+                  class:holiday={isHoliday}
+                  onclick={() => onItemClick?.(i)}
+                >
+                  <span class="title">{i.title}</span>
+                  <span class="meta">{isHoliday ? '공휴일' : dayTimeText(i, day)}</span>
+                </button>
               </li>
             {:else}
               <li class="none">일정 없음</li>
@@ -157,13 +172,13 @@
 
   /* 달 머리글은 스크롤해도 위에 붙어 있다. 달 사이는 띄우고 머리글을 크게 해서 끊어 보이게 */
   .mon + .mon {
-    margin-top: 1.25rem;
+    margin-top: 1rem;
   }
   h3 {
     position: sticky;
     top: 0;
     z-index: 1;
-    margin: 0 -0.75rem;
+    margin: 0 -0.75rem 0.25rem;
     padding: 0.75rem 1rem 0.5rem;
     font-size: 17px;
     font-weight: 700;
@@ -171,65 +186,75 @@
     border-bottom: 2px solid var(--stroke-strong, color-mix(in srgb, currentColor 25%, transparent));
   }
 
+  /* 날짜 칸 줄 사이 구분선 대신 간격으로 */
   section {
     position: relative;
     display: flex;
-    gap: 0.75rem;
-    padding: 0.7rem 0;
-    border-bottom: 1px solid var(--stroke, color-mix(in srgb, currentColor 10%, transparent));
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.4rem 0;
     /* 바로가기로 스크롤할 때 달 머리글에 가리지 않게 */
     scroll-margin-top: 3.2rem;
-  }
-  section:last-child {
-    border-bottom: 0;
   }
   .past {
     opacity: 0.5;
   }
   /* 오늘 — 왼쪽 강조색 선 + 옅은 면. 목록 양옆 여백까지 칠한다 */
   .now {
-    margin: 0 -0.75rem;
-    padding-inline: 0.75rem;
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    margin: 0.2rem -0.75rem;
+    padding: 0.6rem 0.75rem;
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
   .now::before {
     content: '';
     position: absolute;
     left: 0;
-    top: 0.5rem;
-    bottom: 0.5rem;
+    top: 0.6rem;
+    bottom: 0.6rem;
     width: 4px;
     border-radius: 2px;
     background: var(--accent);
   }
 
-  /* 날짜를 누르면 그날 팝업 */
+  /* 날짜를 우클릭하면 추가 메뉴 */
   .date {
     flex-shrink: 0;
-    width: 3.2rem;
-    height: auto;
-    padding: 0.15rem 0;
+    width: 2.9rem;
+    padding: 0.3rem 0;
     border: 0;
     background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
     display: flex;
     flex-direction: column;
     align-items: center;
-    line-height: 1.15;
+    gap: 0.1rem;
+    line-height: 1;
     border-radius: 6px;
   }
   .date:hover {
     background: var(--subtle-hover);
   }
   .num {
-    font-size: 1.6rem;
+    display: grid;
+    place-items: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: 999px;
+    font-size: 1.35rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
   .dow {
-    font-size: 13px;
+    font-size: 12px;
     opacity: 0.7;
   }
-  .today .num,
+  /* 오늘은 격자처럼 강조색 동그라미 */
+  .today .num {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
   .today .dow {
     color: var(--accent);
     opacity: 1;
@@ -244,46 +269,68 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    align-self: center;
+    display: grid;
+    gap: 6px;
   }
-  li {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-    padding: 0.35rem 0 0.35rem 0.6rem;
-    margin-bottom: 4px;
-    border-left: 4px solid var(--c);
+
+  /* 일정 카드 — 일정 색을 옅게 깔고 왼쪽에 진한 막대 */
+  .ev {
+    position: relative;
+    display: grid;
+    gap: 0.15rem;
+    width: 100%;
+    padding: 0.5rem 0.7rem 0.5rem 1rem;
+    border: 0;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--c) 15%, transparent);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ev::before {
+    content: '';
+    position: absolute;
+    left: 0.4rem;
+    top: 0.45rem;
+    bottom: 0.45rem;
+    width: 3px;
     border-radius: 2px;
-    font-size: 15px;
+    background: var(--c);
   }
-  li:last-child {
-    margin-bottom: 0;
+  .ev:hover {
+    background: color-mix(in srgb, var(--c) 24%, transparent);
   }
-  .holiday {
-    border-left-color: #e5534b;
-    color: #e5534b;
-    font-weight: 600;
-  }
-  .none {
-    border-left-color: transparent;
-    opacity: 0.5;
+  .ev:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
   .title {
-    flex: 1;
-    min-width: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .time {
-    flex-shrink: 0;
-    font-size: 14px;
-    opacity: 0.65;
+  .meta {
+    font-size: 12.5px;
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .holiday .title {
+    color: #ff7b72;
   }
   .done .title {
     text-decoration: line-through;
     opacity: 0.55;
+  }
+  .none {
+    padding: 0.55rem 0.2rem;
+    font-size: 14px;
+    opacity: 0.5;
   }
   .empty {
     margin: 0.75rem 0.25rem;

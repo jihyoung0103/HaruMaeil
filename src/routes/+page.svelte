@@ -5,9 +5,12 @@
   import MonthGrid from '$lib/MonthGrid.svelte';
   import Agenda from '$lib/Agenda.svelte';
   import About from '$lib/About.svelte';
+  import ItemDetail from '$lib/ItemDetail.svelte';
+  import ContextMenu, { type MenuState } from '$lib/ContextMenu.svelte';
   import {
     monthCells,
     coversDay,
+    itemDays,
     LOCAL_CALENDAR,
     HOLIDAY_CALENDAR,
     type DayItem,
@@ -325,14 +328,52 @@
     remember('harumaeil.agendaOpen', agendaOpen);
   }
 
+  // ---- 일정 상세 (오른쪽 사이드바를 덮는다) ----
+  // id로 들고 있다가 원본에서 찾는다: 동기화로 객체가 바뀌어도 최신 내용, 지워지면 저절로 닫힘
+  let detailId = $state<string | null>(null);
+  const detailItem = $derived(detailId ? (itemStore.items.find((i) => i.id === detailId) ?? null) : null);
+  function openItem(i: DayItem) {
+    detailId = i.id;
+    selected = itemDays(i)?.[0] ?? null; // 어느 날 일정인지 격자에 표시
+    if (!agendaOpen) toggleAgenda();
+  }
+
   // ---- 설정 팝업 ----
   // <dialog>를 쓰면 Esc로 닫기, 바깥 어둡게, 포커스 가두기가 브라우저 기본으로 따라온다
   let settings: HTMLDialogElement;
-  // 날짜를 누르면 뜨는 팝업 — 그날 항목 보기·지우기와 추가. 격자와 일정 목록 둘 다 연다
+  // 그날 팝업 — 그날 항목 보기·지우기와 추가. 날짜 우클릭 메뉴에서 연다 (격자·일정 목록)
   let dayDlg: HTMLDialogElement;
-  function openDay(d: Date) {
+  function openDay(d: Date, kind?: 'event' | 'task') {
     selected = d;
+    if (kind) draftKind = kind;
     dayDlg.showModal();
+  }
+
+  // 날짜를 누르면 선택만 하고 오른쪽 목록을 그날로. 추가는 우클릭 메뉴에서
+  function selectDay(d: Date) {
+    selected = d;
+    detailId = null;
+    jump = { to: d };
+  }
+
+  // ---- 우클릭 메뉴 ----
+  let menu = $state<MenuState | null>(null);
+  function dayMenu(d: Date, e: MouseEvent) {
+    selected = d; // 어느 날 메뉴인지 보이게
+    menu = {
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: '일정 추가', icon: '\uE787', run: () => openDay(d, 'event') },
+        { label: '할 일 추가', icon: '\uE73E', run: () => openDay(d, 'task') }
+      ]
+    };
+  }
+  // 나머지 곳에선 브라우저 기본 메뉴(뒤로·인쇄·검사)를 끈다. 입력칸은 복사·붙여넣기 때문에 두고,
+  // Shift+우클릭은 개발 중 "검사"용으로 통과
+  function blockNativeMenu(e: MouseEvent) {
+    if (e.shiftKey || (e.target as Element).closest('input, textarea')) return;
+    e.preventDefault();
   }
 
   // ---- 창 버튼 ----
@@ -374,6 +415,9 @@
     }
   }
 </script>
+
+<svelte:window oncontextmenu={blockNativeMenu} />
+<ContextMenu bind:menu />
 
 <main class:syncing>
   <!-- 헤더가 타이틀 바를 겸한다: 빈 곳을 잡고 창 이동, 더블클릭으로 최대화.
@@ -425,20 +469,37 @@
         {selected}
         {focused}
         weekStart={prefs.weekStart}
-        onDayClick={openDay}
+        onDayClick={selectDay}
+        onDayMenu={dayMenu}
+        onItemClick={openItem}
       />
     </div>
     <!-- 보고 있는 달의 일정 목록. 닫히는 방식은 왼쪽 사이드바와 같다 -->
     <aside class="panel-wrap" class:open={agendaOpen} aria-label="일정 목록">
-      {#if loaded}
-        <Agenda
-          from={loaded.from}
-          to={loaded.to}
-          items={itemStore.items}
-          {jump}
-          onDayClick={openDay}
-          onFocus={followAgenda}
-        />
+      <!-- 상세를 열어도 목록은 그대로 두고 가리기만 한다 — 돌아왔을 때 스크롤 자리가 남게 -->
+      <div class="layer" class:hidden={!!detailItem}>
+        {#if loaded}
+          <Agenda
+            from={loaded.from}
+            to={loaded.to}
+            items={itemStore.items}
+            {jump}
+            onDayClick={selectDay}
+            onDayMenu={dayMenu}
+            onItemClick={openItem}
+            onFocus={followAgenda}
+          />
+        {/if}
+      </div>
+      {#if detailItem}
+        <div class="layer">
+          <ItemDetail
+            item={detailItem}
+            onClose={() => (detailId = null)}
+            onDelete={remove}
+            onToggle={toggleDone}
+          />
+        </div>
       {/if}
     </aside>
   </div>
@@ -459,16 +520,20 @@
 
       <section>
         <h3>표시</h3>
-        <label>
+        <div class="field">
           주 시작 요일
-          <select
-            value={prefs.weekStart}
-            onchange={(e) => setWeekStart(+e.currentTarget.value as WeekStart)}
-          >
-            <option value={0}>일요일</option>
-            <option value={1}>월요일</option>
-          </select>
-        </label>
+          <!-- 둘 중 하나라 펼치는 목록 대신 바로 누르는 토글 -->
+          <div class="seg" role="radiogroup" aria-label="주 시작 요일">
+            {#each [[0, '일요일'], [1, '월요일']] as const as [v, name] (v)}
+              <button
+                role="radio"
+                aria-checked={prefs.weekStart === v}
+                class:on={prefs.weekStart === v}
+                onclick={() => setWeekStart(v as WeekStart)}>{name}</button
+              >
+            {/each}
+          </div>
+        </div>
       </section>
 
       <section>
@@ -732,6 +797,16 @@
       margin-left 0.15s ease,
       visibility 0.15s;
   }
+  .panel-wrap {
+    position: relative;
+  }
+  .layer {
+    position: absolute;
+    inset: 0;
+  }
+  .layer.hidden {
+    visibility: hidden;
+  }
   .panel-wrap.open {
     width: 20rem;
     margin-left: 0;
@@ -829,6 +904,34 @@
     box-sizing: border-box;
     padding: 0 11px;
   }
+  /* 펼친 목록은 배경을 따로 안 주면 흰 바탕이라 흰 글자가 안 보인다 */
+  option {
+    background: var(--layer-solid);
+    color: inherit;
+  }
+  /* 두세 개 중 하나를 고르는 토글 (Fluent 분할 버튼) */
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+    background: var(--control);
+  }
+  .seg button {
+    height: 28px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+  }
+  .seg button.on {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+  .seg button.on:hover {
+    background: var(--accent);
+  }
   input:focus,
   select:focus {
     outline: none;
@@ -908,7 +1011,8 @@
     font-weight: 400;
     opacity: 0.6;
   }
-  .settings label {
+  .settings label,
+  .settings .field {
     display: flex;
     align-items: center;
     justify-content: space-between;

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ymd, parseWhen, DEFAULT_COLOR, type Calendar, type DayItem } from './calendar';
-import { replaceCalendars, saveRemote } from './db';
+import { replaceCalendars, saveRemote, saveItem } from './db';
 
 export interface GoogleStatus {
   hasClientId: boolean;
@@ -131,3 +131,42 @@ export async function addToGoogle(
 export const googleDelete = (id: string) => invoke<void>('google_delete', { id });
 export const googleSetDone = (id: string, done: boolean) =>
   invoke<void>('google_set_done', { id, done });
+
+/** 구글이 주는 항목 원본 (상세 화면에서 장소·설명·참석자 등을 꺼낸다) */
+export const googleGet = (id: string) => invoke<Record<string, any>>('google_get', { id });
+
+export interface ItemEdit {
+  title: string;
+  /** 할 일은 날짜만 쓴다 */
+  start: Date;
+  /** 일정만. 종일이면 마지막 날 다음날 자정(끝 제외), 아니면 끝 시각 */
+  end?: Date;
+  allDay: boolean;
+  /** 바꾼 경우에만 넣는다 — 안 바꾼 설명을 다시 보내면 구글 쪽 서식(링크 등)이 날아간다 */
+  location?: string;
+  description?: string;
+}
+
+/** 고친 내용을 구글에 먼저 보내고(실패하면 로컬도 그대로), 성공하면 로컬에 반영 */
+export async function updateItem(item: DayItem, e: ItemEdit): Promise<void> {
+  const day = new Date(e.start.getFullYear(), e.start.getMonth(), e.start.getDate());
+  if (isGoogle(item)) {
+    let body: Record<string, unknown>;
+    if (item.kind === 'task') {
+      body = { title: e.title, due: `${ymd(day)}T00:00:00.000Z` };
+      if (e.description !== undefined) body.notes = e.description;
+    } else {
+      // 종일↔시각 전환 때 반대쪽 필드를 null로 지우지 않으면 구글이 둘 다 있다고 거절한다
+      const t = (d: Date) => (e.allDay ? { date: ymd(d), dateTime: null } : { dateTime: d.toISOString(), date: null });
+      body = { summary: e.title, start: t(e.start), end: t(e.end!) };
+      if (e.location !== undefined) body.location = e.location;
+      if (e.description !== undefined) body.description = e.description;
+    }
+    await invoke('google_patch', { id: item.id, body });
+  }
+  await saveItem(
+    item.kind === 'task'
+      ? { ...item, title: e.title, due: day, allDay: true }
+      : { ...item, title: e.title, start: e.allDay ? day : e.start, end: e.end, allDay: e.allDay }
+  );
+}

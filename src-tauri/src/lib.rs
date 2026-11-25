@@ -231,6 +231,50 @@ fn widget_show(app: AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// 숨긴(또는 최소화한) 메인 창을 앞으로. 트레이와 두 번째 실행이 같이 쓴다
+fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// 작업 표시줄 알림 영역 아이콘. 메인 창을 닫아도 앱이 살아 있으니 여기서 다시 열고 끈다.
+/// 왼쪽 클릭은 바로 열기, 오른쪽 클릭은 메뉴
+fn tray<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    let open = MenuItem::with_id(app, "open", "하루매일 열기", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("하루매일")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => show_main(app),
+            // 창 크기는 window-state 플러그인이 앱이 끝날 때 저장한다
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = e
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[allow(unused_mut)]
@@ -243,11 +287,7 @@ pub fn run() {
     #[cfg(not(debug_assertions))]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
+            show_main(app)
         }));
     }
 
@@ -263,17 +303,21 @@ pub fn run() {
                 .with_state_flags(StateFlags::all().difference(StateFlags::VISIBLE))
                 .build(),
         )
-        // 위 플러그인은 앱이 완전히 끝날 때만 파일에 쓴다. 메인 창을 닫아도 위젯이 남아 앱이
-        // 살아 있어서, 그대로 두면 바꾼 창 크기가 저장되지 않는다. 닫는 순간 직접 저장한다.
+        // 메인 창을 닫으면 끄지 않고 숨긴다 — 자동 동기화가 메인 창에서 돌고, 위젯은 계속 떠 있어야 해서.
+        // 다시 열기·종료는 트레이 아이콘에서. 창 크기는 위 플러그인이 앱이 끝날 때만 쓰므로 닫는 순간 저장한다.
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. })
-            {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
                 if let Err(e) = window
                     .app_handle()
                     .save_window_state(StateFlags::all().difference(StateFlags::VISIBLE))
                 {
                     eprintln!("[window-state] 창 크기 저장 실패: {e}");
                 }
+                api.prevent_close();
+                let _ = window.hide();
             }
         })
         .plugin(tauri_plugin_opener::init())
@@ -324,9 +368,12 @@ pub fn run() {
             google::google_add_task,
             google::google_set_done,
             google::google_delete,
+            google::google_get,
+            google::google_patch,
             holiday::holidays
         ])
         .setup(|app| {
+            tray(app)?;
             if let Some(widget) = app.get_webview_window("widget") {
                 if load_rect(app.handle()).hidden {
                     let _ = widget.hide();

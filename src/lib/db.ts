@@ -19,6 +19,7 @@ interface Row {
   all_day: number;
   color: string | null;
   calendar_color: string;
+  calendar_name: string;
 }
 
 const toItem = (r: Row): DayItem => {
@@ -28,7 +29,8 @@ const toItem = (r: Row): DayItem => {
     calendarId: r.calendar_id,
     allDay: !!r.all_day,
     color: r.color ?? undefined,
-    calendarColor: r.calendar_color
+    calendarColor: r.calendar_color,
+    calendarName: r.calendar_name
   };
   const at = r.at == null ? undefined : new Date(r.at);
   return r.kind === 'task'
@@ -52,7 +54,7 @@ export async function listRange(from: Date, to: Date): Promise<DayItem[]> {
   const rows = await (
     await db()
   ).select<Row[]>(
-    `SELECT i.*, c.color AS calendar_color FROM items i JOIN calendars c ON c.id = i.calendar_id
+    `SELECT i.*, c.color AS calendar_color, c.name AS calendar_name FROM items i JOIN calendars c ON c.id = i.calendar_id
      WHERE ${OVERLAPS} ORDER BY at`,
     [hi, lo]
   );

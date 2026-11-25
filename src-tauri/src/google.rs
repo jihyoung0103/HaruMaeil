@@ -303,6 +303,23 @@ pub async fn google_delete(id: String) -> Result<(), String> {
     Err(format!("구글 API {status}: {body}"))
 }
 
+/// 항목 하나를 구글이 주는 모양 그대로. 상세 화면이 장소·설명·참석자 등 DB에 안 둔 필드를 꺼내 쓴다
+#[tauri::command]
+pub async fn google_get(id: String) -> Result<serde_json::Value, String> {
+    let url = item_url(&id)?;
+    let token = access_token().await?;
+    get_json(&http()?, &token, &url, &[]).await
+}
+
+/// 항목 일부를 고친다. body는 구글 API 필드 그대로 (일정: summary·start·end·location·description,
+/// 할 일: title·due·notes). 반복 일정은 펼친 회차 id라 그 회차만 바뀐다
+#[tauri::command]
+pub async fn google_patch(id: String, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    let url = item_url(&id)?;
+    let token = access_token().await?;
+    send_json(with_json(http()?.patch(url), body), &token).await
+}
+
 // ---------- 캘린더 ----------
 
 #[derive(Deserialize)]

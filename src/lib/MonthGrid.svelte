@@ -21,7 +21,9 @@
     selected = null,
     focused = null,
     weekStart = 0,
-    onDayClick
+    onDayClick,
+    onDayMenu,
+    onItemClick
   }: {
     year: number;
     month: number;
@@ -32,6 +34,10 @@
     focused?: Date | null;
     weekStart?: WeekStart;
     onDayClick?: (date: Date) => void;
+    /** 날짜 칸 우클릭 (띠 위에서 눌러도 그 아래 날짜로) */
+    onDayMenu?: (date: Date, e: MouseEvent) => void;
+    /** 있으면 띠를 누를 수 있다 (위젯은 보기 전용이라 안 넘긴다) */
+    onItemClick?: (item: DayItem) => void;
   } = $props();
 
   const NAMES = ['일', '월', '화', '수', '목', '금', '토'];
@@ -99,6 +105,11 @@
           class:sun={date.getDay() === 0 || holidays.has(key)}
           class:onbar={bars[w].some((b) => b.lane === 0 && c >= b.col && c < b.col + b.span)}
           onclick={() => onDayClick?.(date)}
+          oncontextmenu={(e) => {
+            if (!onDayMenu) return;
+            e.preventDefault();
+            onDayMenu(date, e);
+          }}
         >
           <span class="num">{date.getDate()}</span>
         </button>
@@ -106,8 +117,20 @@
 
       {#each bars[w] as b (b.item.id)}
         {#if b.lane < lanes}
-          <span
+          <!-- 날짜 숫자는 띠 위에 그려져서 숫자를 누르면 그날, 나머지를 누르면 그 일정 -->
+          <button
             class="bar"
+            class:clickable={!!onItemClick}
+            disabled={!onItemClick}
+            onclick={() => onItemClick?.(b.item)}
+            oncontextmenu={(e) => {
+              if (!onDayMenu) return;
+              e.preventDefault();
+              // 여러 칸에 걸친 띠는 마우스가 놓인 칸의 날짜로
+              const r = e.currentTarget.getBoundingClientRect();
+              const k = Math.min(b.span - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * b.span)));
+              onDayMenu(days[b.col + k], e);
+            }}
             class:first={b.lane === 0}
             class:holiday={isHoliday(b.item)}
             class:done={b.item.done}
@@ -124,7 +147,7 @@
               >{#if b.item.start && !b.item.allDay && !b.startsBefore}<span class="time"
                   >{hhmm(b.item.start)}</span
                 >{/if}</span
-            ></span
+            ></button
           >
         {/if}
       {/each}
@@ -220,9 +243,9 @@
 
   /* 오늘 동그라미가 한 자리·두 자리 모두 원이 되게 폭 = 줄 높이 */
   .num {
-    /* 뒤에 그려지는 숫자 줄 띠보다 위에 */
+    /* 숫자 줄 띠(z 1)보다 위에. 그래서 숫자를 누르면 그날, 띠 나머지를 누르면 그 일정 */
     position: relative;
-    z-index: 1;
+    z-index: 2;
     font-size: var(--num-size);
     min-width: 1.3em;
     line-height: 1.3em;
@@ -262,8 +285,15 @@
   }
 
   .bar {
-    /* 클릭은 밑의 날짜 칸이 받는다 */
+    /* 날짜 칸은 선택 테두리 때문에 position이 있어서, 띠도 층을 줘야 칸 위로 올라온다.
+       안 그러면 반투명한 칸 배경 아래 깔려 클릭을 칸이 가져간다 */
+    position: relative;
+    z-index: 1;
+    /* 보기 전용이면 클릭은 밑의 날짜 칸이 받는다 */
     pointer-events: none;
+    border: 0;
+    font-family: inherit;
+    text-align: left;
     /* 칸 폭을 꽉 채운다. 위아래 1px만 띄워 줄끼리 붙지 않게 */
     margin: 0 0 1px;
     /* 왼쪽(숫자 앞 여백)과 오른쪽(시각 뒤 여백)이 같아 보이게 */
@@ -280,6 +310,17 @@
     overflow: hidden;
     background: color-mix(in srgb, var(--c) 45%, transparent);
     color: inherit;
+  }
+  .bar.clickable {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  .bar.clickable:hover {
+    filter: brightness(1.25);
+  }
+  .bar.clickable:focus-visible {
+    outline: 2px solid var(--sel, #39f);
+    outline-offset: -2px;
   }
   /* 숫자 줄 띠는 칸 왼쪽 끝부터 깔고 날짜 숫자를 품는다. 글자는 숫자 뒤에서 시작 */
   .bar.first {
