@@ -210,6 +210,12 @@
   // ---- 창 버튼 ----
   // 기본 타이틀 바를 껐으니 헤더가 대신한다. 최대화 상태에 따라 □/❐ 아이콘을 바꾼다
   const appWindow = getCurrentWindow();
+  // Mica는 윈도우 11(platformVersion 13 이상)부터. 그 아래면 불투명 바탕으로 (위 CSS no-mica)
+  (navigator as any).userAgentData
+    ?.getHighEntropyValues(['platformVersion'])
+    .then((v: { platformVersion?: string }) => {
+      if (parseInt(v.platformVersion ?? '13') < 13) document.documentElement.classList.add('no-mica');
+    });
   // 창은 숨긴 채 시작한다(tauri.conf). 크기 복원이 끝나고 첫 화면을 그린 다음에 보인다.
   // 윈도우 시작 때 자동으로 켜졌으면 안 보인다 — 트레이·위젯만 (자동 동기화는 숨은 채로도 돈다)
   $effect(() => {
@@ -366,9 +372,18 @@
   }
   :global(body) {
     margin: 0;
-    /* Mica가 비쳐 보이게. shortcut: Mica 없는 윈도우 10에선 바탕화면이 비침, 지원하면 단색 대체 */
+    /* Mica가 비쳐 보이게 */
     background: transparent;
     font-size: 14px;
+  }
+  /* 윈도우 10엔 Mica가 없어 투명 창 뒤로 바탕화면이 그대로 비친다 — Mica 기본색으로 칠한다 */
+  :global(html.no-mica body) {
+    background: #f3f3f3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(html.no-mica body) {
+      background: #202020;
+    }
   }
 
   main {
