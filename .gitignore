@@ -18,3 +18,11 @@ vite.config.ts.timestamp-*
 
 # 바로가기가 가리키는 릴리스 실행 파일 (npm run tauri build로 만든 것)
 /dist
+
+# ClaudeMap (개인 개발 도구 — 로컬 전용)
+/.claude/agents/
+/.claude/commands/
+/.claude/skills/
+/.claude/claudemap-install.json
+/claudemap-cache.json
+/claudemap-maps.json
