@@ -79,6 +79,21 @@
     return rtf.format(-Math.floor(s / 86400), 'day'); // 어제, 그저께, N일 전
   }
 
+  // ---- 윈도우 시작 시 자동 실행 ----
+  let autostart = $state(false);
+  let autostartError = $state('');
+  $effect(() => void invoke<boolean>('autostart_get').then((v) => (autostart = v)).catch(() => {}));
+  async function toggleAutostart(box: HTMLInputElement) {
+    box.checked = autostart; // 실제 반영은 성공한 뒤
+    try {
+      await invoke('autostart_set', { on: !autostart });
+      autostart = !autostart;
+      autostartError = '';
+    } catch (e) {
+      autostartError = String(e);
+    }
+  }
+
   // ---- 위젯 ----
   // 위젯은 벽지 레이어에 있어 입력을 못 받는다. 옮기려면 잠깐 떼어내야 함
   let editingWidget = $state(false);
@@ -155,6 +170,12 @@
             {/each}
           </div>
         </div>
+        <label class="gap">
+          윈도우 시작 시 자동 실행
+          <input type="checkbox" checked={autostart} onchange={(e) => toggleAutostart(e.currentTarget)} />
+        </label>
+        <p class="hint">켜 두면 로그인할 때 트레이와 위젯만 띄운 채 시작합니다. 창은 트레이 아이콘을 눌러 엽니다.</p>
+        {#if autostartError}<p class="hint err">{autostartError}</p>{/if}
       {:else if tab === 'google'}
         {#if !sync.status.hasClientId}
           <p class="hint">
@@ -367,6 +388,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
+  }
+  .gap {
+    margin-top: 0.9rem;
   }
   label + .row {
     margin-top: 0.5rem;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import MonthGrid from '$lib/components/MonthGrid.svelte';
@@ -209,9 +210,12 @@
   // ---- 창 버튼 ----
   // 기본 타이틀 바를 껐으니 헤더가 대신한다. 최대화 상태에 따라 □/❐ 아이콘을 바꾼다
   const appWindow = getCurrentWindow();
-  // 창은 숨긴 채 시작한다(tauri.conf). 크기 복원이 끝나고 첫 화면을 그린 다음에 보인다
+  // 창은 숨긴 채 시작한다(tauri.conf). 크기 복원이 끝나고 첫 화면을 그린 다음에 보인다.
+  // 윈도우 시작 때 자동으로 켜졌으면 안 보인다 — 트레이·위젯만 (자동 동기화는 숨은 채로도 돈다)
   $effect(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => void appWindow.show()));
+    invoke<boolean>('started_hidden').then((hidden) => {
+      if (!hidden) requestAnimationFrame(() => requestAnimationFrame(() => void appWindow.show()));
+    });
   });
   let maximized = $state(false);
   $effect(() => {

@@ -213,6 +213,33 @@ fn widget_edit(app: AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- 윈도우 시작 시 자동 실행 ----------
+// 레지스트리 Run 키에 이 인자를 붙여 등록한다. 이 인자로 켜지면 메인 창은 숨긴 채(트레이·위젯만) 시작
+const AUTOSTART_ARG: &str = "--autostart";
+
+#[tauri::command]
+fn autostart_get(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn autostart_set(app: AppHandle, on: bool) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let a = app.autolaunch();
+    // 등록이 없는데 끄면 "파일을 찾을 수 없음"이 난다 — 이미 꺼진 것이니 성공으로
+    if !on && !a.is_enabled().unwrap_or(true) {
+        return Ok(());
+    }
+    if on { a.enable() } else { a.disable() }.map_err(|e| e.to_string())
+}
+
+/// 자동 실행으로 켜졌나 — 그럼 메인 창을 띄우지 않는다
+#[tauri::command]
+fn started_hidden() -> bool {
+    std::env::args().any(|a| a == AUTOSTART_ARG)
+}
+
 #[tauri::command]
 fn widget_visible(app: AppHandle) -> bool {
     !load_rect(&app).hidden
@@ -327,6 +354,10 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART_ARG]),
+        ))
         .plugin(
             tauri_plugin_sql::Builder::default()
                 .add_migrations(
@@ -380,6 +411,9 @@ pub fn run() {
         )
         .plugin(tauri_plugin_wallpaper::init())
         .invoke_handler(tauri::generate_handler![
+            autostart_get,
+            autostart_set,
+            started_hidden,
             widget_edit,
             widget_visible,
             widget_show,
