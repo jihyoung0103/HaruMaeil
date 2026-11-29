@@ -149,7 +149,7 @@
   // ---- 구글 자동 동기화 (state/sync) ----
   useAutoSync(() => ({ from: winFrom, to: winTo }));
 
-  // ---- 양쪽 사이드바 ----
+  // ---- 오른쪽 사이드바 ----
   // 열림 여부는 이 PC 화면 취향이라 localStorage면 충분. 처음엔 열어서 있다는 걸 보여준다
   const isOpen = (key: string) => {
     try {
@@ -165,12 +165,7 @@
       // 저장 못 해도 이번 실행에서는 유지된다
     }
   };
-  let navOpen = $state(isOpen('harumaeil.navOpen'));
   let agendaOpen = $state(isOpen('harumaeil.agendaOpen'));
-  function toggleNav() {
-    navOpen = !navOpen;
-    remember('harumaeil.navOpen', navOpen);
-  }
   function toggleAgenda() {
     agendaOpen = !agendaOpen;
     remember('harumaeil.agendaOpen', agendaOpen);
@@ -247,13 +242,11 @@
   <!-- 헤더가 타이틀 바를 겸한다: 빈 곳을 잡고 창 이동, 더블클릭으로 최대화.
        Tauri는 속성이 붙은 요소 자체를 잡았을 때만 끌기 때문에 제목에도 따로 붙인다 -->
   <header data-tauri-drag-region>
-    <button class="icon" onclick={toggleNav} aria-label="메뉴" aria-expanded={navOpen}
-      >&#xE700;</button
-    >
     <button class="icon" onclick={() => moveMonth(-1)} aria-label="이전 달">&#xE76B;</button>
     <h1 data-tauri-drag-region>{year}년 {month}월</h1>
     <button class="icon" onclick={() => moveMonth(1)} aria-label="다음 달">&#xE76C;</button>
     <button class="today" onclick={goToday}>오늘</button>
+    <button class="icon" onclick={() => settings.open()} aria-label="설정" title="설정">&#xE713;</button>
     <button class="icon" onclick={toggleAgenda} aria-label="일정 목록" aria-expanded={agendaOpen}
       >&#xE90D;</button
     >
@@ -277,18 +270,6 @@
   {#if holidayError}<p class="err">공휴일: {holidayError}</p>{/if}
 
   <div class="body">
-    <!-- 닫혀 있으면 폭 0 + visibility hidden이라 Tab으로도 안 들어간다 -->
-    <nav class="nav" class:open={navOpen} aria-label="보기">
-      <button class="nav-item active" aria-current="page"
-        ><span class="glyph">&#xE787;</span>월간</button
-      >
-      <button class="nav-item" disabled title="준비 중"
-        ><span class="glyph">&#xE8C0;</span>주간</button
-      >
-      <button class="nav-item bottom" onclick={() => settings.open()}
-        ><span class="glyph">&#xE713;</span>설정</button
-      >
-    </nav>
     <!-- 격자는 창 높이 안에 가둔다. 높이가 내용을 따라가면 막대 줄 수 계산이 스스로를 키운다 -->
     <div class="grid-wrap">
       <MonthGrid
@@ -456,63 +437,7 @@
     --cell-min: 3.5rem;
   }
 
-  /* 왼쪽 사이드바 — 펼치면 격자를 옆으로 밀어낸다 (클로드 앱처럼) */
-  .nav {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    flex-shrink: 0;
-    width: 0;
-    /* 닫혔을 땐 .body의 gap도 같이 없앤다 */
-    margin-right: -0.75rem;
-    overflow: hidden;
-    visibility: hidden;
-    transition:
-      width 0.15s ease,
-      margin-right 0.15s ease,
-      visibility 0.15s;
-  }
-  .nav.open {
-    width: 10rem;
-    margin-right: 0;
-    visibility: visible;
-  }
-  .nav-item {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    height: 36px;
-    padding: 0 0.75rem;
-    border: 0;
-    background: none;
-    text-align: left;
-    white-space: nowrap;
-  }
-  .nav-item:hover:not(:disabled),
-  .nav-item.active {
-    background: var(--subtle-hover);
-  }
-  /* 지금 보고 있는 뷰 — 윈도우 11 탐색 메뉴처럼 왼쪽에 강조색 막대 */
-  .nav-item.active::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 10px;
-    bottom: 10px;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--accent);
-  }
-  .glyph {
-    font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
-    font-size: 16px;
-  }
-  .nav-item.bottom {
-    margin-top: auto;
-  }
-
-  /* 오른쪽 일정 목록 — 왼쪽 사이드바처럼 폭으로 접는다 */
+  /* 오른쪽 일정 목록 — 폭으로 접는다. 펼치면 격자를 옆으로 밀어낸다 */
   .panel-wrap {
     flex-shrink: 0;
     min-height: 0;
