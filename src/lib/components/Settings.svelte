@@ -5,6 +5,7 @@
   import { listCalendars, setCalendarHidden } from '$lib/data/db';
   import { prefs, setWeekStart } from '$lib/state/prefs.svelte';
   import { sync, syncMonths, connect, disconnect, refreshStatus } from '$lib/state/sync.svelte';
+  import { update, hasUpdate, checkUpdate } from '$lib/state/update.svelte';
 
   /** 연결·새로고침 때 가져올 구간 — 메인 창이 보고 있는 달 앞뒤 */
   let { from, to }: { from: Date; to: Date } = $props();
@@ -249,6 +250,20 @@
         {#if widgetError}<p class="hint err">{widgetError}</p>{/if}
       {:else}
         <About />
+        <div class="field gap">
+          <span>
+            {#if !update.checked}
+              새 버전 확인 중…
+            {:else if update.error}
+              새 버전을 확인하지 못했습니다
+            {:else if hasUpdate()}
+              <a href={update.latest!.url} target="_blank" rel="noreferrer">새 버전 {update.latest!.version} 받기</a>
+            {:else}
+              최신 버전입니다
+            {/if}
+          </span>
+          <button onclick={checkUpdate}>다시 확인</button>
+        </div>
       {/if}
     </div>
   </div>

@@ -14,6 +14,8 @@
   import { ensureHolidays } from '$lib/data/holidays';
   import { prefs } from '$lib/state/prefs.svelte';
   import { sync, useAutoSync } from '$lib/state/sync.svelte';
+  import { update, hasUpdate, checkUpdate } from '$lib/state/update.svelte';
+  import { openUrl } from '@tauri-apps/plugin-opener';
   import { addToGoogle, isGoogle, googleDelete, googleSetDone } from '$lib/data/google';
 
   const now = new Date();
@@ -143,6 +145,13 @@
     }
   }
 
+  // ---- 새 버전 확인: 켤 때, 켜둔 동안 하루마다 ----
+  $effect(() => {
+    checkUpdate();
+    const t = setInterval(checkUpdate, 24 * 3600_000);
+    return () => clearInterval(t);
+  });
+
   // ---- 구글 자동 동기화 (state/sync) ----
   useAutoSync(() => ({ from: winFrom, to: winTo }));
 
@@ -262,6 +271,11 @@
   {#if sync.authLost}
     <button class="err auth" onclick={() => settings.open('google')}>
       구글 계정에 오류가 발생했습니다. 일정이 최신이 아닐 수 있어요 — 눌러서 다시 연결
+    </button>
+  {/if}
+  {#if hasUpdate()}
+    <button class="notice" onclick={() => openUrl(update.latest!.url)}>
+      새 버전 {update.latest!.version}이 나왔습니다 — 눌러서 받기
     </button>
   {/if}
   {#if error}<p class="err">{error}</p>{/if}
@@ -584,7 +598,12 @@
     margin: 0 0 0.5rem;
     color: var(--danger);
   }
-  .err.auth {
+  .notice {
+    margin: 0 0 0.5rem;
+    color: var(--accent);
+  }
+  .err.auth,
+  .notice {
     border: 0;
     padding: 0;
     background: none;
@@ -592,7 +611,8 @@
     text-align: left;
     cursor: pointer;
   }
-  .err.auth:hover {
+  .err.auth:hover,
+  .notice:hover {
     text-decoration: underline;
   }
 

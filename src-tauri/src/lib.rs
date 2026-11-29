@@ -1,5 +1,6 @@
 mod google;
 mod holiday;
+mod update;
 
 use std::{fs, path::PathBuf};
 
@@ -411,6 +412,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_wallpaper::init())
         .invoke_handler(tauri::generate_handler![
+            update::latest_release,
             autostart_get,
             autostart_set,
             started_hidden,
