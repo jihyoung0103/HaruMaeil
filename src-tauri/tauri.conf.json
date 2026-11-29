@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "하루매일",
   "mainBinaryName": "harumaeil",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "identifier": "com.jihyo.harumaeil",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -44,7 +44,18 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
+    "publisher": "조지형",
+    "homepage": "https://jihyoung0103.github.io/HaruMaeil/",
+    "copyright": "© 2026 조지형",
+    "shortDescription": "바탕화면 달력 위젯",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Korean"],
+        "displayLanguageSelector": false
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
