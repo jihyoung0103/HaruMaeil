@@ -4,6 +4,8 @@ import type { Calendar, DayItem } from '$lib/calendar';
 
 /** 쓰기가 일어나면 모든 창이 다시 읽게. 위젯도 이걸 듣는다 */
 export const ITEMS_CHANGED = 'items-changed';
+/** 설정이 바뀌면 모든 창에. 값은 { key, value } */
+export const SETTING_CHANGED = 'setting-changed';
 
 let conn: Promise<Database> | null = null;
 const db = () => (conn ??= Database.load('sqlite:harumaeil.db'));
@@ -149,4 +151,21 @@ export async function setCalendarHidden(id: string, hidden: boolean): Promise<vo
 export async function deleteItem(id: string): Promise<void> {
   await (await db()).execute('DELETE FROM items WHERE id = $1', [id]);
   await emit(ITEMS_CHANGED);
+}
+
+// ---- 설정 (key → 문자열) ----
+export async function getSetting(key: string): Promise<string | null> {
+  const rows = await (await db()).select<{ value: string }[]>('SELECT value FROM settings WHERE key = $1', [key]);
+  return rows[0]?.value ?? null;
+}
+
+export async function setSetting(key: string, value: string | null): Promise<void> {
+  const conn = await db();
+  if (value === null) await conn.execute('DELETE FROM settings WHERE key = $1', [key]);
+  else
+    await conn.execute(
+      'INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      [key, value]
+    );
+  await emit(SETTING_CHANGED, { key, value });
 }

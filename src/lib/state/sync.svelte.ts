@@ -5,24 +5,17 @@ import {
   syncGoogle,
   type GoogleStatus
 } from '$lib/data/google';
+import { getSetting, setSetting } from '$lib/data/db';
 
-// 마지막 동기화 — 앱을 다시 켜도 보이게 저장해둔다
-const LAST_SYNC = 'harumaeil.lastSync';
+// 마지막 동기화 — 앱을 다시 켜도 보이게 DB에 둔다 (예전엔 localStorage)
+const LAST_SYNC = 'lastSync';
 export type LastSync = { at: number; events: number; tasks: number };
-
-function readLast(): LastSync | null {
-  try {
-    return JSON.parse(localStorage.getItem(LAST_SYNC) ?? 'null');
-  } catch {
-    return null;
-  }
-}
 
 export const sync = $state({
   status: { hasClientId: false, connected: false } as GoogleStatus,
   // 도는 동안 띠와 목록 위로 빛이 지나간다 (스켈레톤 로더처럼, 단 내용은 그대로 보인 채로)
   running: false,
-  last: readLast(),
+  last: null as LastSync | null,
   // 저장한 토큰이 죽었다(권한 취소 등). 자동 동기화가 조용히 실패하니 화면 위에 빨갛게 띄운다
   authLost: false
 });
@@ -34,14 +27,16 @@ export async function refreshStatus() {
   sync.status = await googleStatus();
 }
 
+getSetting(LAST_SYNC)
+  .then((v) => {
+    if (v !== null) sync.last = JSON.parse(v);
+  })
+  .catch(() => {});
+
 function record(n: { events: number; tasks: number } | null) {
   sync.last = n && { at: Date.now(), ...n };
-  try {
-    if (sync.last) localStorage.setItem(LAST_SYNC, JSON.stringify(sync.last));
-    else localStorage.removeItem(LAST_SYNC);
-  } catch {
-    // 저장 못 해도 이번 실행에서는 보인다
-  }
+  // 저장 못 해도 이번 실행에서는 보인다
+  setSetting(LAST_SYNC, sync.last && JSON.stringify(sync.last)).catch(() => {});
 }
 
 // 달 단위로 언제 가져왔는지 기억해서, 최근 5분 안에 가져온 달은 건너뛴다 (달을 왔다 갔다 할 때)

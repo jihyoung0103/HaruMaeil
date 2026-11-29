@@ -70,6 +70,8 @@ UPDATE items SET all_day = 1 WHERE kind = 'task' OR calendar_id = 'holiday:kr';
 /// v5: 캘린더별 켜고 끄기. 처음 받을 때 구글 설정을 따라 정하고, 그 뒤로는 사용자가 고른 값이 남는다
 const SCHEMA_V5: &str = "ALTER TABLE calendars ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;";
 const SCHEMA_V6: &str = "ALTER TABLE calendars ADD COLUMN readonly INTEGER NOT NULL DEFAULT 0;";
+/// 앱 설정(주 시작 요일 등). localStorage는 개발 빌드(localhost)와 설치 빌드(tauri://)가 따로 써서 옮김
+const SCHEMA_V7: &str = "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);";
 
 /// 위젯 위치·크기. 위치는 화면 좌표(모니터 배치 기준)로 저장한다.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -364,6 +366,12 @@ pub fn run() {
                             version: 6,
                             description: "calendar readonly",
                             sql: SCHEMA_V6,
+                            kind: MigrationKind::Up,
+                        },
+                        Migration {
+                            version: 7,
+                            description: "settings",
+                            sql: SCHEMA_V7,
                             kind: MigrationKind::Up,
                         },
                     ],
