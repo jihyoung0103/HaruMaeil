@@ -13,7 +13,7 @@ use std::{
 };
 
 use oauth2::{
-    basic::BasicClient, reqwest, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken,
+    basic::{BasicClient, BasicErrorResponseType}, RequestTokenError, reqwest, AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken,
     PkceCodeChallenge, RedirectUrl, RefreshToken, Scope, TokenResponse, TokenUrl,
 };
 use serde::{Deserialize, Serialize};
@@ -211,6 +211,9 @@ pub async fn google_connect(app: AppHandle) -> Result<(), String> {
 
 /// 매번 리프레시로 액세스 토큰을 새로 받는다.
 /// ponytail: 호출마다 왕복 한 번. 동기화가 잦아지면 만료시각까지 메모리에 캐시할 것
+/// 프런트가 이 문구로 시작하는 오류를 보고 "계정 오류" 줄을 띄운다 (state/sync.svelte.ts와 같게)
+const AUTH_LOST: &str = "구글 계정 연결이 끊겼습니다";
+
 async fn access_token() -> Result<String, String> {
     let client_id = client_id().ok_or("빌드에 구글 자격증명이 없습니다 (src-tauri/google-client.json)")?;
     let refresh = load_refresh().ok_or("구글 계정이 연결되지 않았습니다")?;
@@ -224,7 +227,13 @@ async fn access_token() -> Result<String, String> {
         .exchange_refresh_token(&RefreshToken::new(refresh))
         .request_async(&http()?)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            // 권한 취소·비밀번호 변경 등으로 저장한 토큰이 죽었다. 네트워크 오류와 달리 다시 해도 안 된다
+            RequestTokenError::ServerResponse(r) if *r.error() == BasicErrorResponseType::InvalidGrant => {
+                format!("{AUTH_LOST}. 설정에서 다시 연결해 주세요")
+            }
+            e => e.to_string(),
+        })?;
     Ok(token.access_token().secret().clone())
 }
 
@@ -392,6 +401,9 @@ struct GCalendarListEntry {
     selected: Option<bool>,
     /// 구글 캘린더 목록에서 아예 숨긴 캘린더
     hidden: Option<bool>,
+    /// owner·writer만 고칠 수 있다. reader·freeBusyReader는 구독·생일 같은 읽기 전용
+    #[serde(rename = "accessRole")]
+    access_role: Option<String>,
 }
 
 /// 달력에 색·이름을 붙일 단위. 구글 캘린더 하나, 할 일 목록 하나가 각각 하나.
@@ -403,6 +415,8 @@ pub struct RemoteCalendar {
     pub color: Option<String>,
     /// 처음 받을 때 꺼둘지. 그 뒤로는 사용자가 설정에서 고른 값이 DB에 남는다
     pub hidden: bool,
+    /// 고칠 권한이 없는 캘린더 — 상세에서 수정·삭제 버튼을 숨긴다
+    pub readonly: bool,
 }
 
 /// 캘린더 목록 한 줄을 우리 모양으로. 구글에서 체크를 꺼 둔 것과 공휴일 구독 캘린더
@@ -411,6 +425,7 @@ fn to_calendar(entry: GCalendarListEntry) -> RemoteCalendar {
     let hidden = !entry.selected.unwrap_or(true)
         || entry.hidden.unwrap_or(false)
         || entry.id.ends_with("#holiday@group.v.calendar.google.com");
+    let readonly = !matches!(entry.access_role.as_deref(), Some("owner" | "writer"));
     RemoteCalendar {
         id: format!("gcal:{}", entry.id),
         name: entry
@@ -419,6 +434,7 @@ fn to_calendar(entry: GCalendarListEntry) -> RemoteCalendar {
             .unwrap_or_else(|| "구글 캘린더".to_string()),
         color: entry.background_color,
         hidden,
+        readonly,
     }
 }
 
@@ -480,8 +496,9 @@ pub async fn google_add_event(
         }
     };
     let body = serde_json::json!({ "summary": title, "start": time(start), "end": time(end) });
-    let created: GEvent = send_json(with_json(http.post(EVENTS_URL), body), &token).await?;
+    // 조회를 먼저 — 만든 뒤에 조회가 실패하면 구글엔 생겼는데 앱은 실패라 다시 눌러 두 개가 된다
     let calendar = primary_calendar(&http, &token).await?;
+    let created: GEvent = send_json(with_json(http.post(EVENTS_URL), body), &token).await?;
     let event = to_remote_event(&calendar.id, created, &GColors::default())
         .ok_or("구글이 만든 일정을 돌려주지 않았습니다")?;
     Ok(GoogleEvents {
@@ -699,6 +716,7 @@ fn list_calendar(l: GTaskList) -> RemoteCalendar {
         name: l.title.unwrap_or_else(|| "할 일".to_string()),
         color: None,
         hidden: false,
+        readonly: false,
     }
 }
 
@@ -747,7 +765,20 @@ mod calendar_tests {
             background_color: None,
             selected,
             hidden,
+            access_role: Some("owner".into()),
         }
+    }
+
+    #[test]
+    fn 읽기_전용() {
+        let role = |r: Option<&str>| {
+            let mut e = entry("x@group.calendar.google.com", None, None);
+            e.access_role = r.map(Into::into);
+            to_calendar(e).readonly
+        };
+        assert!(!role(Some("owner")) && !role(Some("writer")), "내 캘린더·편집 공유는 고칠 수 있음");
+        assert!(role(Some("reader")) && role(Some("freeBusyReader")), "구독·생일은 읽기 전용");
+        assert!(role(None), "권한을 모르면 버튼을 숨기는 쪽");
     }
 
     #[test]

@@ -12,7 +12,7 @@
     item: DayItem;
     onClose: () => void;
     onDelete: (i: DayItem) => void;
-    onToggle: (i: DayItem) => void;
+    onToggle: (i: DayItem, box?: HTMLInputElement) => void;
   } = $props();
 
   const holiday = $derived(item.calendarId === HOLIDAY_CALENDAR);
@@ -155,7 +155,7 @@
   <header>
     <button class="icon" onclick={onClose} aria-label="목록으로" title="목록으로">&#xE72B;</button>
     <span class="spacer"></span>
-    {#if !holiday && !editing}
+    {#if !holiday && !item.readonly && !editing}
       <!-- 원본을 받기 전에 열면 장소·설명 칸이 빈 채로 시작해서, 저장할 때 구글 쪽 값을 지운다 -->
       <button class="icon" onclick={startEdit} disabled={loading} aria-label="수정" title="수정">&#xE70F;</button>
       <button class="icon danger" onclick={() => onDelete(item)} aria-label="삭제" title="삭제">&#xE74D;</button>
@@ -215,7 +215,7 @@
         <dt aria-label="상태">&#xE73E;</dt>
         <dd>
           <label class="check">
-            <input type="checkbox" checked={!!item.done} onchange={() => onToggle(item)} />
+            <input type="checkbox" checked={!!item.done} onchange={(e) => onToggle(item, e.currentTarget)} />
             {item.done ? '완료함' : '안 함'}
           </label>
           {#if raw?.completed}<span class="sub">{stamp(raw.completed)} 완료</span>{/if}

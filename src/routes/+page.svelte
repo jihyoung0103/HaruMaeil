@@ -97,11 +97,13 @@
   }
   let adding = $state(false);
 
-  async function toggleDone(item: DayItem) {
+  // box: 누른 체크박스. 브라우저가 먼저 체크를 바꿔 버려서, 실패하면 손으로 되돌린다
+  async function toggleDone(item: DayItem, box?: HTMLInputElement) {
     try {
       if (isGoogle(item)) await googleSetDone(item.id, !item.done);
       await saveItem({ ...item, done: !item.done });
     } catch (e) {
+      if (box) box.checked = !!item.done;
       error = String(e);
     }
   }
@@ -266,6 +268,11 @@
     </div>
   </header>
 
+  {#if sync.authLost}
+    <button class="err auth" onclick={() => settings.open()}>
+      구글 계정에 오류가 발생했습니다. 일정이 최신이 아닐 수 있어요 — 눌러서 다시 연결
+    </button>
+  {/if}
   {#if error}<p class="err">{error}</p>{/if}
   {#if holidayError}<p class="err">공휴일: {holidayError}</p>{/if}
 
@@ -349,7 +356,7 @@
               <input
                 type="checkbox"
                 checked={item.done}
-                onchange={() => toggleDone(item)}
+                onchange={(e) => toggleDone(item, e.currentTarget)}
                 aria-label="완료"
               />
             {/if}
@@ -358,7 +365,7 @@
               <span class="src">공휴일</span>
             {:else}
               {#if isGoogle(item)}<span class="src">구글</span>{/if}
-              <button class="del" onclick={() => remove(item)} aria-label="삭제">✕</button>
+              {#if !item.readonly}<button class="del" onclick={() => remove(item)} aria-label="삭제">✕</button>{/if}
             {/if}
           </li>
         {:else}
@@ -701,6 +708,17 @@
   .err {
     margin: 0 0 0.5rem;
     color: var(--danger);
+  }
+  .err.auth {
+    border: 0;
+    padding: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .err.auth:hover {
+    text-decoration: underline;
   }
 
   .day ul {

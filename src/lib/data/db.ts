@@ -20,6 +20,7 @@ interface Row {
   color: string | null;
   calendar_color: string;
   calendar_name: string;
+  calendar_readonly: number;
 }
 
 const toItem = (r: Row): DayItem => {
@@ -30,7 +31,8 @@ const toItem = (r: Row): DayItem => {
     allDay: !!r.all_day,
     color: r.color ?? undefined,
     calendarColor: r.calendar_color,
-    calendarName: r.calendar_name
+    calendarName: r.calendar_name,
+    readonly: !!r.calendar_readonly
   };
   const at = r.at == null ? undefined : new Date(r.at);
   return r.kind === 'task'
@@ -54,7 +56,7 @@ export async function listRange(from: Date, to: Date): Promise<DayItem[]> {
   const rows = await (
     await db()
   ).select<Row[]>(
-    `SELECT i.*, c.color AS calendar_color, c.name AS calendar_name FROM items i JOIN calendars c ON c.id = i.calendar_id
+    `SELECT i.*, c.color AS calendar_color, c.name AS calendar_name, c.readonly AS calendar_readonly FROM items i JOIN calendars c ON c.id = i.calendar_id
      WHERE ${OVERLAPS} AND c.hidden = 0 ORDER BY at`,
     [hi, lo]
   );
@@ -68,10 +70,11 @@ const UPSERT_ITEM = `INSERT INTO items (id, calendar_id, title, kind, at, end_at
        at=excluded.at, end_at=excluded.end_at, done=excluded.done, color=excluded.color,
        all_day=excluded.all_day`;
 
-// hidden은 처음 넣을 때만 — 동기화가 사용자가 설정에서 바꾼 값을 덮어쓰면 안 된다
-const UPSERT_CALENDAR = `INSERT INTO calendars (id, name, color, hidden) VALUES ($1,$2,$3,$4)
-       ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color`;
-const calendarRow = (c: Calendar) => [c.id, c.name, c.color, c.hidden ? 1 : 0];
+// hidden은 처음 넣을 때만 — 동기화가 사용자가 설정에서 바꾼 값을 덮어쓰면 안 된다.
+// readonly는 구글 권한이라 매번 새 값으로
+const UPSERT_CALENDAR = `INSERT INTO calendars (id, name, color, hidden, readonly) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color, readonly=excluded.readonly`;
+const calendarRow = (c: Calendar) => [c.id, c.name, c.color, c.hidden ? 1 : 0, c.readonly ? 1 : 0];
 
 async function write(conn: Database, item: DayItem): Promise<void> {
   const at = (item.kind === 'task' ? item.due : item.start)?.getTime();

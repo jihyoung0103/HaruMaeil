@@ -14,6 +14,8 @@ interface RemoteCalendar {
   color: string | null;
   /** 처음 받을 때 꺼둘지 (구글에서 체크를 꺼 둔 캘린더, 공휴일 구독 캘린더) */
   hidden: boolean;
+  /** 고칠 권한이 없는 캘린더 (구독·생일) */
+  readonly: boolean;
 }
 
 interface RemoteEvent {

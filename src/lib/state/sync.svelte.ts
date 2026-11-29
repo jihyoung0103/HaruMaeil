@@ -22,8 +22,13 @@ export const sync = $state({
   status: { hasClientId: false, connected: false } as GoogleStatus,
   // 도는 동안 띠와 목록 위로 빛이 지나간다 (스켈레톤 로더처럼, 단 내용은 그대로 보인 채로)
   running: false,
-  last: readLast()
+  last: readLast(),
+  // 저장한 토큰이 죽었다(권한 취소 등). 자동 동기화가 조용히 실패하니 화면 위에 빨갛게 띄운다
+  authLost: false
 });
+
+// google.rs AUTH_LOST와 같은 문구
+const isAuthLost = (e: unknown) => String(e).startsWith('구글 계정 연결이 끊겼습니다');
 
 export const refreshStatus = async () => void (sync.status = await googleStatus());
 
@@ -58,6 +63,10 @@ export function syncMonths(from: Date, to: Date, force = false): Promise<void> {
     const t0 = Date.now();
     try {
       record(await syncGoogle(a, new Date(b.getFullYear(), b.getMonth() + 1, 0)));
+      sync.authLost = false;
+    } catch (e) {
+      if (isAuthLost(e)) sync.authLost = true;
+      throw e;
     } finally {
       // 금방 끝나면 깜빡이고 말아서 빛이 한 번은 다 지나가게 (애니메이션 1.3초)
       await new Promise((r) => setTimeout(r, Math.max(0, 1300 - (Date.now() - t0))));
@@ -110,6 +119,7 @@ export async function connect(from: Date, to: Date) {
 
 export async function disconnect() {
   await googleDisconnect();
+  sync.authLost = false;
   syncedAt.clear();
   record(null);
 }

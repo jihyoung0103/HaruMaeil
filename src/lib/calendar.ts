@@ -26,6 +26,8 @@ export interface DayItem {
   calendarColor?: string;
   /** 조회할 때 붙는 캘린더·할 일 목록 이름 (상세 화면용) */
   calendarName?: string;
+  /** 구독·생일처럼 고칠 권한이 없는 캘린더의 항목 */
+  readonly?: boolean;
 }
 
 export interface Calendar {
@@ -34,6 +36,8 @@ export interface Calendar {
   color: string;
   /** 설정에서 끈 캘린더. 처음 받을 때만 이 값으로 넣고, 그 뒤로는 사용자가 고른 값이 DB에 남는다 */
   hidden?: boolean;
+  /** 고칠 권한이 없는 캘린더 (구글 accessRole이 owner·writer가 아님) */
+  readonly?: boolean;
 }
 
 /** 0 = 일요일 시작, 1 = 월요일 시작 */
