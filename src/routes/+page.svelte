@@ -9,11 +9,12 @@
   import Settings from '$lib/components/Settings.svelte';
   import ContextMenu, { type MenuState } from '$lib/components/ContextMenu.svelte';
   import { monthCells, ymd, LOCAL_CALENDAR, type DayItem } from '$lib/calendar';
-  import { saveItem, deleteItem, ITEMS_CHANGED } from '$lib/data/db';
+  import { saveItem, deleteItem, listOverdue, ITEMS_CHANGED } from '$lib/data/db';
+  import { today } from '$lib/state/today.svelte';
   import { itemStore, loadItems } from '$lib/state/items.svelte';
   import { ensureHolidays } from '$lib/data/holidays';
   import { prefs } from '$lib/state/prefs.svelte';
-  import { sync, useAutoSync } from '$lib/state/sync.svelte';
+  import { sync, syncMonths, useAutoSync } from '$lib/state/sync.svelte';
   import { update, hasUpdate, checkUpdate } from '$lib/state/update.svelte';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { addToGoogle, isGoogle, googleDelete, googleSetDone } from '$lib/data/google';
@@ -35,11 +36,16 @@
   // 실제로 읽어 둔 구간 — 일정 목록은 이걸 그린다 (읽기 전에 그리면 비어 보인다)
   let loaded = $state<{ from: Date; to: Date } | null>(null);
 
+  // 마감 지난 안 한 할 일 — 일정 목록 "오늘" 맨 위에
+  let overdue = $state<DayItem[]>([]);
+
   async function reload() {
     const from = winFrom;
     const to = winTo;
+    const [y, m, d] = today.key.split('-').map(Number);
     try {
       await loadItems(from, to);
+      overdue = await listOverdue(new Date(y, m - 1, d));
       loaded = { from, to };
       error = '';
     } catch (e) {
@@ -79,15 +85,19 @@
     ed: ymd(d),
     et: '10:00',
     location: '',
-    description: ''
+    description: '',
+    repeat: ''
   });
 
   // 구글에 연결돼 있으면 구글에 만들고, 아니면 이 컴퓨터에만 둔다.
   // 구글에 못 만들었으면 로컬에도 안 넣는다 — 폼이 오류를 보여주고 입력은 남겨둔다
   async function create(v: FormValue) {
     const kind = creating!.kind;
-    if (sync.status.connected) await addToGoogle(kind, v);
-    else {
+    if (sync.status.connected) {
+      await addToGoogle(kind, v);
+      // 구글은 반복 일정의 원본 하나만 돌려준다. 회차들은 다시 받아야 달력에 펼쳐진다
+      if (v.repeat) await syncMonths(winFrom, winTo, true).catch(() => {});
+    } else {
       const base = { id: crypto.randomUUID(), title: v.title, calendarId: LOCAL_CALENDAR, allDay: v.allDay };
       await saveItem(
         kind === 'task'
@@ -303,6 +313,7 @@
             from={loaded.from}
             to={loaded.to}
             items={itemStore.items}
+            {overdue}
             {jump}
             onDayClick={selectDay}
             onDayMenu={dayMenu}
@@ -329,6 +340,7 @@
               kind={creating.kind}
               init={blank(creating.day)}
               extra={sync.status.connected}
+              repeatable={sync.status.connected}
               note={sync.status.connected ? '' : '구글에 연결하지 않아 이 컴퓨터에만 저장됩니다.'}
               onSubmit={create}
               onCancel={() => (creating = null)}

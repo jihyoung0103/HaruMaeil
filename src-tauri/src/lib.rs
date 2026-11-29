@@ -424,6 +424,7 @@ pub fn run() {
             google::google_disconnect,
             google::google_events,
             google::google_tasks,
+            google::google_overdue_tasks,
             google::google_add_event,
             google::google_add_task,
             google::google_set_done,

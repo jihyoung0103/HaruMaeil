@@ -10,6 +10,7 @@ import {
   dayGroups,
   whenText,
   dayTimeText,
+  daysLate,
   HOLIDAY_CALENDAR,
   type DayItem
 } from './calendar.ts';
@@ -149,3 +150,10 @@ ok(hidden.join() === '1,0,0,1,0,0,0', '한 줄만 보일 때 월·목에 하나�
 }
 
 console.log('ok');
+
+// 밀린 할 일 — 날짜만 본다 (마감 시각·오늘 시각은 상관없음)
+ok(daysLate(d(2026, 11, 28), d(2026, 11, 30, 15)) === 2, '이틀 지남');
+ok(daysLate(d(2026, 11, 30, 23), d(2026, 11, 30, 1)) === 0, '오늘 마감은 안 지남');
+ok(daysLate(d(2026, 10, 31), d(2026, 11, 1)) === 1, '달 넘어가도 하루');
+ok(daysLate(d(2026, 12, 1), d(2026, 11, 30)) === -1, '앞으로 마감은 음수');
+console.log('daysLate ok');

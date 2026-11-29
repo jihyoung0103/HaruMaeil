@@ -3,6 +3,7 @@
   import {
     dayGroups,
     dayTimeText,
+    daysLate,
     ymd,
     DEFAULT_COLOR,
     HOLIDAY_CALENDAR,
@@ -19,6 +20,7 @@
     from,
     to,
     items,
+    overdue = [],
     jump = null,
     onDayClick,
     onDayMenu,
@@ -28,6 +30,8 @@
     from: Date;
     to: Date;
     items: DayItem[];
+    /** 마감 지난 안 한 할 일 — "오늘" 맨 위에 "N일 지남"으로 */
+    overdue?: DayItem[];
     /** 새 객체가 올 때마다 그 날짜(없으면 그 달 머리글)로 스크롤 */
     jump?: { to: Date } | null;
     onDayClick?: (d: Date) => void;
@@ -50,9 +54,16 @@
         const day = new Date(y, m - 1, i);
         const g = dayGroups(items, day);
         // 시각 있는 할 일은 tasks와 timed 양쪽에 같은 객체로 들어 있다 — 목록에선 한 번만
-        const rows = [...g.holidays, ...g.allDay, ...g.tasks.filter((t) => t.allDay), ...g.timed];
+        const isToday = ymd(day) === today.key;
+        const rows = [
+          ...(isToday ? overdue : []),
+          ...g.holidays,
+          ...g.allDay,
+          ...g.tasks.filter((t) => t.allDay),
+          ...g.timed
+        ];
         // 오늘은 비어 있어도 자리를 둔다 — 목록에서 지금이 어디인지 보이게
-        if (rows.length || ymd(day) === today.key) days.push({ day, rows });
+        if (rows.length || isToday) days.push({ day, rows });
       }
       out.push({ y, m, days });
     }
@@ -157,6 +168,7 @@
           <ul>
             {#each rows as i (i.id)}
               {@const isHoliday = i.calendarId === HOLIDAY_CALENDAR}
+              {@const late = i.kind === 'task' && !i.done ? daysLate(i.due!, day) : 0}
               <li>
                 <button
                   class="ev"
@@ -166,7 +178,9 @@
                   onclick={() => onItemClick?.(i)}
                 >
                   <span class="title">{i.title}</span>
-                  <span class="meta">{isHoliday ? '공휴일' : dayTimeText(i, day)}</span>
+                  <span class="meta" class:late={late > 0}
+                    >{isHoliday ? '공휴일' : late > 0 ? `${late}일 지남` : dayTimeText(i, day)}</span
+                  >
                 </button>
               </li>
             {:else}
@@ -350,6 +364,10 @@
     padding: 0.55rem 0.2rem;
     font-size: 14px;
     opacity: 0.5;
+  }
+  .meta.late {
+    color: var(--danger, #c42b1c);
+    font-weight: 600;
   }
   .empty {
     margin: 0.75rem 0.25rem;

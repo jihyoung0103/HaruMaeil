@@ -189,7 +189,16 @@ export function dayGroups(items: DayItem[], day: Date): DayGroups {
   return g;
 }
 
-// ponytail: 마감 지난 미완료 할 일도 원래 마감일 칸에 그대로. 규칙은 TODO P2-9와 같이 결정.
+/**
+ * 마감에서 오늘까지 며칠 지났나 (날짜 기준, 0 이하면 안 지남). 마감 지난 안 한 할 일은
+ * 원래 날짜 칸에 그대로 두고, 오른쪽 목록 "오늘"에 "N일 지남"으로 한 번 더 보인다.
+ * 서머타임이 있는 시간대에서도 하루가 23·25시간이라 반올림한다.
+ */
+export function daysLate(due: Date, today: Date): number {
+  const a = new Date(due.getFullYear(), due.getMonth(), due.getDate());
+  const b = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000);
+}
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 /** 11월 8일 (일) */

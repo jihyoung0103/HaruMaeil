@@ -9,6 +9,8 @@
     et: string;
     location: string;
     description: string;
+    /** '' = 안 함. 구글 RRULE FREQ 값 */
+    repeat?: string;
   }
   /** 저장할 때 넘기는 값. 종일 일정의 end는 마지막 날 다음날 자정(끝 제외) — 구글과 같은 방식 */
   export interface FormValue {
@@ -18,6 +20,7 @@
     allDay: boolean;
     location: string;
     description: string;
+    repeat: string;
   }
 </script>
 
@@ -27,6 +30,7 @@
     kind,
     init,
     extra,
+    repeatable = false,
     note = '',
     submitLabel = '저장',
     onSubmit,
@@ -36,6 +40,8 @@
     init: Fields;
     /** 장소·설명 칸을 보일지 (구글 항목만 — 로컬 DB엔 칸이 없다) */
     extra: boolean;
+    /** 반복 선택칸 — 새 구글 일정만 (반복은 구글이 펼쳐 준다. 로컬 일정·할 일은 안 됨) */
+    repeatable?: boolean;
     note?: string;
     submitLabel?: string;
     onSubmit: (v: FormValue) => Promise<void>;
@@ -74,7 +80,8 @@
         end,
         allDay: kind === 'task' || f.allDay,
         location: f.location,
-        description: f.description
+        description: f.description,
+        repeat: f.repeat ?? ''
       });
     } catch (e) {
       error = String(e); // 실패하면 입력은 남겨둔다 — 다시 누르면 된다
@@ -110,6 +117,18 @@
   {:else}
     <label class="full">날짜 <input type="date" bind:value={f.sd} /></label>
   {/if}
+  {#if repeatable && kind === 'event'}
+    <label class="full"
+      >반복
+      <select bind:value={f.repeat}>
+        <option value="">안 함</option>
+        <option value="DAILY">매일</option>
+        <option value="WEEKLY">매주</option>
+        <option value="MONTHLY">매월</option>
+        <option value="YEARLY">매년</option>
+      </select>
+    </label>
+  {/if}
   {#if extra}
     {#if kind === 'event'}
       <label class="full">장소 <input bind:value={f.location} /></label>
@@ -139,6 +158,7 @@
   }
   button,
   input,
+  select,
   textarea {
     font: inherit;
     color: inherit;
@@ -169,6 +189,7 @@
     background: color-mix(in srgb, var(--accent) 88%, CanvasText);
   }
   form input:not([type='checkbox']),
+  select,
   textarea {
     width: 100%;
     height: 32px;
@@ -184,7 +205,12 @@
     padding: 6px 10px;
     resize: vertical;
   }
+  /* 펼친 목록은 배경을 따로 안 주면 흰 바탕이라 흰 글자가 안 보인다 */
+  option {
+    background: var(--layer-solid);
+  }
   form input:focus,
+  select:focus,
   textarea:focus {
     outline: none;
     border-bottom: 2px solid var(--accent);

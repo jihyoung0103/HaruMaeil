@@ -487,6 +487,9 @@ pub async fn google_add_event(
     all_day: bool,
     location: Option<String>,
     description: Option<String>,
+    // 예: ["RRULE:FREQ=WEEKLY"]. 반복 일정은 시각 일정이면 timeZone이 있어야 구글이 받는다
+    recurrence: Option<Vec<String>>,
+    time_zone: Option<String>,
 ) -> Result<GoogleEvents, String> {
     let token = access_token().await?;
     let http = http()?;
@@ -494,7 +497,10 @@ pub async fn google_add_event(
         if all_day {
             serde_json::json!({ "date": v })
         } else {
-            serde_json::json!({ "dateTime": v })
+            match &time_zone {
+                Some(tz) => serde_json::json!({ "dateTime": v, "timeZone": tz }),
+                None => serde_json::json!({ "dateTime": v }),
+            }
         }
     };
     let mut body = serde_json::json!({ "summary": title, "start": time(start), "end": time(end) });
@@ -504,6 +510,9 @@ pub async fn google_add_event(
     }
     if let Some(v) = description.filter(|v| !v.is_empty()) {
         body["description"] = v.into();
+    }
+    if let Some(r) = recurrence.filter(|r| !r.is_empty()) {
+        body["recurrence"] = r.into();
     }
     // 조회를 먼저 — 만든 뒤에 조회가 실패하면 구글엔 생겼는데 앱은 실패라 다시 눌러 두 개가 된다
     let calendar = primary_calendar(&http, &token).await?;
@@ -668,6 +677,16 @@ pub struct GoogleTasks {
 /// 완료된 것도 가져온다(달력에 지운 줄로 보이게). 마감 없는 할 일은 달력에 둘 곳이 없어 뺀다.
 #[tauri::command]
 pub async fn google_tasks(due_min: String, due_max: String) -> Result<GoogleTasks, String> {
+    fetch_tasks(Some(due_min), due_max, true).await
+}
+
+/// 마감이 due_max 전인데 아직 안 한 할 일 전부 — 기간 제한 없이. 화면 "오늘"에 밀린 할 일로 보인다
+#[tauri::command]
+pub async fn google_overdue_tasks(due_max: String) -> Result<GoogleTasks, String> {
+    fetch_tasks(None, due_max, false).await
+}
+
+async fn fetch_tasks(due_min: Option<String>, due_max: String, show_completed: bool) -> Result<GoogleTasks, String> {
     let token = access_token().await?;
     let http = http()?;
 
@@ -695,13 +714,15 @@ pub async fn google_tasks(due_min: String, due_max: String) -> Result<GoogleTask
         let mut page: Option<String> = None;
         loop {
             let mut query = vec![
-                ("dueMin", due_min.clone()),
                 ("dueMax", due_max.clone()),
-                ("showCompleted", "true".to_string()),
+                ("showCompleted", show_completed.to_string()),
                 // 완료 후 "완료된 항목 지우기"를 하면 hidden이 된다. 이게 없으면 완료 항목이 대부분 빠진다
-                ("showHidden", "true".to_string()),
+                ("showHidden", show_completed.to_string()),
                 ("maxResults", "100".to_string()),
             ];
+            if let Some(m) = &due_min {
+                query.push(("dueMin", m.clone()));
+            }
             if let Some(p) = &page {
                 query.push(("pageToken", p.clone()));
             }

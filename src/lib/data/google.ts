@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ymd, parseWhen, DEFAULT_COLOR, type Calendar, type DayItem } from '$lib/calendar';
-import { replaceCalendars, saveRemote, saveItem } from './db';
+import { replaceCalendars, replaceOverdue, saveRemote, saveItem } from './db';
 
 export interface GoogleStatus {
   hasClientId: boolean;
@@ -101,6 +101,14 @@ export async function syncGoogle(from: Date, to: Date): Promise<{ events: number
   const e = eventsToLocal(cal);
   const t = tasksToLocal(tasks);
   await replaceCalendars([...e.calendars, ...t.calendars], from, to, [...e.items, ...t.items]);
+
+  // 밀린 할 일은 구간과 상관없이 — 몇 달 전 마감도 "오늘"에 보이게
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const late = tasksToLocal(
+    await invoke<RemoteTasks>('google_overdue_tasks', { dueMax: `${ymd(today)}T00:00:00.000Z` })
+  );
+  await replaceOverdue(late.calendars, late.items, today);
   return { events: cal.events.length, tasks: tasks.tasks.length };
 }
 
@@ -127,7 +135,9 @@ export async function addToGoogle(kind: 'event' | 'task', e: ItemEdit): Promise<
             // 구글은 끝이 필수다. 종일이면 마지막 날 다음날(끝 제외)
             end: t(e.end!),
             location: e.location,
-            description: e.description
+            description: e.description,
+            recurrence: e.repeat ? [`RRULE:FREQ=${e.repeat}`] : null,
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
           })
         );
   await saveRemote(local.calendars, local.items);
@@ -150,6 +160,8 @@ export interface ItemEdit {
   /** 바꾼 경우에만 넣는다 — 안 바꾼 설명을 다시 보내면 구글 쪽 서식(링크 등)이 날아간다 */
   location?: string;
   description?: string;
+  /** 새로 만들 때만. 구글 RRULE FREQ 값 (DAILY·WEEKLY·MONTHLY·YEARLY) */
+  repeat?: string;
 }
 
 /** 고친 내용을 구글에 먼저 보내고(실패하면 로컬도 그대로), 성공하면 로컬에 반영 */

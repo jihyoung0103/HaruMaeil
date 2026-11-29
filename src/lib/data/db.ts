@@ -126,6 +126,32 @@ export async function replaceCalendars(
   await emit(ITEMS_CHANGED);
 }
 
+/**
+ * 밀린 할 일(마감 before 전, 안 함) 목록을 구글 것으로 갈아끼운다. 동기화 구간 밖(몇 달 전) 것도
+ * 들어온다. 구글 쪽에서 완료·삭제된 건 목록에 없으니 지운다 — 구간 갈아끼우기(replaceCalendars) 뒤에 부를 것
+ */
+export async function replaceOverdue(calendars: Calendar[], items: DayItem[], before: Date): Promise<void> {
+  const conn = await db();
+  for (const c of calendars) await conn.execute(UPSERT_CALENDAR, calendarRow(c));
+  await conn.execute(
+    "DELETE FROM items WHERE calendar_id LIKE 'gtask:%' AND kind = 'task' AND done = 0 AND at < $1",
+    [before.getTime()]
+  );
+  for (const item of items) await write(conn, item);
+  await emit(ITEMS_CHANGED);
+}
+
+/** 마감이 before 전인데 안 한 할 일 (끈 캘린더 빼고). 오래된 것부터 */
+export async function listOverdue(before: Date): Promise<DayItem[]> {
+  const rows = await (await db()).select<Row[]>(
+    `SELECT i.*, c.color AS calendar_color, c.name AS calendar_name, c.readonly AS calendar_readonly
+     FROM items i JOIN calendars c ON c.id = i.calendar_id
+     WHERE i.kind = 'task' AND i.done = 0 AND i.at < $1 AND c.hidden = 0 ORDER BY at`,
+    [before.getTime()]
+  );
+  return rows.map(toItem);
+}
+
 /** 원격에 막 만든 항목을 넣는다. 한 번도 동기화 안 했으면 캘린더 행이 없으니 같이 넣는다 */
 export async function saveRemote(calendars: Calendar[], items: DayItem[]): Promise<void> {
   const conn = await db();

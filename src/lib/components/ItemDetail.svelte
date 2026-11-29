@@ -137,7 +137,7 @@
       kind={item.kind}
       init={editing}
       extra={!!raw}
-      note={raw?.recurringEventId ? '반복 일정은 이 회차만 바뀝니다.' : ''}
+      note={raw?.recurringEventId ? '반복 일정은 이 회차만 바뀝니다. 반복 전체를 바꾸려면 구글 캘린더에서 고치세요.' : ''}
       onSubmit={save}
       onCancel={() => (editing = null)}
     />
