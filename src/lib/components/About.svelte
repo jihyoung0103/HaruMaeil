@@ -80,7 +80,7 @@
   </dd>
 </dl>
 
-<p class="copy">© 2026 조지형</p>
+<p class="copy">© 2026 조지형 · MIT 라이선스</p>
 
 <style>
   .app {

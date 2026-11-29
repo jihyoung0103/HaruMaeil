@@ -62,3 +62,7 @@ cd src-tauri && cargo test --lib
 
 `%APPDATA%\com.jihyo.harumaeil\` — `harumaeil.db`(일정), `widget.json`(위젯 위치).
 구글 리프레시 토큰은 Windows 자격 증명 관리자에 저장됩니다.
+
+## 라이선스
+
+[MIT](LICENSE) © 2026 조지형

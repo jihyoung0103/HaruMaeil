@@ -1,8 +1,8 @@
 [package]
 name = "harumaeil"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "하루매일 — 바탕화면 달력 위젯"
+authors = ["조지형"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
