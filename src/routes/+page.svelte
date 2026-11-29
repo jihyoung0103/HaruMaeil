@@ -13,10 +13,11 @@
     itemDays,
     LOCAL_CALENDAR,
     HOLIDAY_CALENDAR,
+    type Calendar,
     type DayItem,
     type WeekStart
   } from '$lib/calendar';
-  import { saveItem, deleteItem, ITEMS_CHANGED } from '$lib/db';
+  import { saveItem, deleteItem, listCalendars, setCalendarHidden, ITEMS_CHANGED } from '$lib/db';
   import { itemStore, loadItems } from '$lib/items.svelte';
   import { ensureHolidays } from '$lib/holidays';
   import { prefs, setWeekStart } from '$lib/prefs.svelte';
@@ -341,6 +342,23 @@
   // ---- 설정 팝업 ----
   // <dialog>를 쓰면 Esc로 닫기, 바깥 어둡게, 포커스 가두기가 브라우저 기본으로 따라온다
   let settings: HTMLDialogElement;
+  // 캘린더 켜고 끄기 목록 — 설정을 열 때마다 DB에서 (동기화로 새 캘린더가 생겼을 수 있다)
+  let calendars = $state<Calendar[]>([]);
+  async function openSettings() {
+    settings.showModal();
+    calendars = await listCalendars().catch(() => calendars);
+  }
+  async function toggleCalendar(c: Calendar) {
+    c.hidden = !c.hidden;
+    try {
+      await setCalendarHidden(c.id, c.hidden);
+    } catch (e) {
+      c.hidden = !c.hidden;
+      error = String(e);
+    }
+  }
+  const calendarKind = (id: string) =>
+    id.startsWith('gtask:') ? '할 일' : id === HOLIDAY_CALENDAR ? '공휴일' : id === LOCAL_CALENDAR ? '이 컴퓨터' : '';
   // 그날 팝업 — 그날 항목 보기·지우기와 추가. 날짜 우클릭 메뉴에서 연다 (격자·일정 목록)
   let dayDlg: HTMLDialogElement;
   function openDay(d: Date, kind?: 'event' | 'task') {
@@ -456,7 +474,7 @@
       <button class="nav-item" disabled title="준비 중"
         ><span class="glyph">&#xE8C0;</span>주간</button
       >
-      <button class="nav-item bottom" onclick={() => settings.showModal()}
+      <button class="nav-item bottom" onclick={openSettings}
         ><span class="glyph">&#xE713;</span>설정</button
       >
     </nav>
@@ -566,6 +584,25 @@
           </p>
         {/if}
         {#if googleMsg}<p class="hint">{googleMsg}</p>{/if}
+      </section>
+
+      <section>
+        <h3>표시할 캘린더</h3>
+        <ul class="cals">
+          {#each calendars as c (c.id)}
+            <li>
+              <label>
+                <span class="cal-name"
+                  ><span class="dot" style:background={c.color}></span>{c.name}{#if calendarKind(c.id)}<span
+                      class="state">{calendarKind(c.id)}</span
+                    >{/if}</span
+                >
+                <input type="checkbox" checked={!c.hidden} onchange={() => toggleCalendar(c)} />
+              </label>
+            </li>
+          {/each}
+        </ul>
+        <p class="hint">끈 캘린더는 달력과 위젯에서 빠집니다. 구글에서 체크를 꺼 둔 캘린더와 공휴일 구독 캘린더는 처음에 꺼져 있습니다.</p>
       </section>
 
       <section>
@@ -1020,6 +1057,25 @@
   }
   .settings label + .row {
     margin-top: 0.5rem;
+  }
+  .cals {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.35rem;
+  }
+  .cal-name {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .dot {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
   }
   .settings .row {
     display: flex;

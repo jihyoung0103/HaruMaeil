@@ -32,6 +32,8 @@ export interface Calendar {
   id: string;
   name: string;
   color: string;
+  /** 설정에서 끈 캘린더. 처음 받을 때만 이 값으로 넣고, 그 뒤로는 사용자가 고른 값이 DB에 남는다 */
+  hidden?: boolean;
 }
 
 /** 0 = 일요일 시작, 1 = 월요일 시작 */

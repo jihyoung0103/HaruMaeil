@@ -55,7 +55,7 @@ export async function listRange(from: Date, to: Date): Promise<DayItem[]> {
     await db()
   ).select<Row[]>(
     `SELECT i.*, c.color AS calendar_color, c.name AS calendar_name FROM items i JOIN calendars c ON c.id = i.calendar_id
-     WHERE ${OVERLAPS} ORDER BY at`,
+     WHERE ${OVERLAPS} AND c.hidden = 0 ORDER BY at`,
     [hi, lo]
   );
   return rows.map(toItem);
@@ -68,8 +68,10 @@ const UPSERT_ITEM = `INSERT INTO items (id, calendar_id, title, kind, at, end_at
        at=excluded.at, end_at=excluded.end_at, done=excluded.done, color=excluded.color,
        all_day=excluded.all_day`;
 
-const UPSERT_CALENDAR = `INSERT INTO calendars (id, name, color) VALUES ($1,$2,$3)
+// hidden은 처음 넣을 때만 — 동기화가 사용자가 설정에서 바꾼 값을 덮어쓰면 안 된다
+const UPSERT_CALENDAR = `INSERT INTO calendars (id, name, color, hidden) VALUES ($1,$2,$3,$4)
        ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color`;
+const calendarRow = (c: Calendar) => [c.id, c.name, c.color, c.hidden ? 1 : 0];
 
 async function write(conn: Database, item: DayItem): Promise<void> {
   const at = (item.kind === 'task' ? item.due : item.start)?.getTime();
@@ -108,7 +110,7 @@ export async function replaceCalendars(
   const [lo, hi] = bounds(from, to);
   const conn = await db();
   for (const c of calendars) {
-    await conn.execute(UPSERT_CALENDAR, [c.id, c.name, c.color]);
+    await conn.execute(UPSERT_CALENDAR, calendarRow(c));
     await conn.execute(`DELETE FROM items WHERE calendar_id = $3 AND ${OVERLAPS}`, [
       hi,
       lo,
@@ -122,8 +124,22 @@ export async function replaceCalendars(
 /** 원격에 막 만든 항목을 넣는다. 한 번도 동기화 안 했으면 캘린더 행이 없으니 같이 넣는다 */
 export async function saveRemote(calendars: Calendar[], items: DayItem[]): Promise<void> {
   const conn = await db();
-  for (const c of calendars) await conn.execute(UPSERT_CALENDAR, [c.id, c.name, c.color]);
+  for (const c of calendars) await conn.execute(UPSERT_CALENDAR, calendarRow(c));
   for (const item of items) await write(conn, item);
+  await emit(ITEMS_CHANGED);
+}
+
+/** 설정 화면용 — 캘린더·할 일 목록 전부 (꺼 둔 것 포함) */
+export async function listCalendars(): Promise<Calendar[]> {
+  const rows = await (await db()).select<(Omit<Calendar, 'hidden'> & { hidden: number })[]>(
+    'SELECT id, name, color, hidden FROM calendars ORDER BY id'
+  );
+  return rows.map((r) => ({ ...r, hidden: !!r.hidden }));
+}
+
+/** 꺼도 데이터는 남겨 두고 화면에서만 뺀다 — 다시 켜면 동기화 없이 바로 보인다 */
+export async function setCalendarHidden(id: string, hidden: boolean): Promise<void> {
+  await (await db()).execute('UPDATE calendars SET hidden = $1 WHERE id = $2', [hidden ? 1 : 0, id]);
   await emit(ITEMS_CHANGED);
 }
 

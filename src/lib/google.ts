@@ -12,10 +12,14 @@ interface RemoteCalendar {
   name: string;
   /** 할 일 목록은 구글이 색을 안 준다 */
   color: string | null;
+  /** 처음 받을 때 꺼둘지 (구글에서 체크를 꺼 둔 캘린더, 공휴일 구독 캘린더) */
+  hidden: boolean;
 }
 
 interface RemoteEvent {
   id: string;
+  /** 소속 캘린더 id */
+  calendar: string;
   title: string;
   start: string;
   end: string | null;
@@ -42,12 +46,12 @@ const TASK_COLORS = ['#8e24aa', '#e67c73', '#f6bf26', '#039be5', '#f4511e', '#79
 const colorFor = (id: string) =>
   TASK_COLORS[[...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0) % TASK_COLORS.length];
 
-type RemoteEvents = { calendar: RemoteCalendar; events: RemoteEvent[] };
+type RemoteEvents = { calendars: RemoteCalendar[]; events: RemoteEvent[] };
 type RemoteTasks = { lists: RemoteCalendar[]; tasks: RemoteTask[] };
 type Local = { calendars: Calendar[]; items: DayItem[] };
 
 const eventsToLocal = (r: RemoteEvents): Local => ({
-  calendars: [{ ...r.calendar, color: r.calendar.color ?? DEFAULT_COLOR }],
+  calendars: r.calendars.map((c) => ({ ...c, color: c.color ?? DEFAULT_COLOR })),
   items: r.events.map((e) => ({
     id: e.id,
     title: e.title,
@@ -56,7 +60,7 @@ const eventsToLocal = (r: RemoteEvents): Local => ({
     end: e.end ? parseWhen(e.end) : undefined,
     // start.dateTime 없이 start.date만 온 일정
     allDay: e.allDay,
-    calendarId: r.calendar.id,
+    calendarId: e.calendar,
     color: e.color ?? undefined
   }))
 });

@@ -358,6 +358,8 @@ struct GTime {
 #[derive(Serialize)]
 pub struct RemoteEvent {
     pub id: String,
+    /// 소속 캘린더 id ("gcal:<캘린더 id>")
+    pub calendar: String,
     pub title: String,
     /// RFC3339 또는 YYYY-MM-DD. 로컬 시각 변환은 Date를 가진 프런트에서 한다
     pub start: String,
@@ -386,6 +388,10 @@ struct GCalendarListEntry {
     summary_override: Option<String>,
     #[serde(rename = "backgroundColor")]
     background_color: Option<String>,
+    /// 구글 캘린더 화면에서 체크해 둔(보이는) 캘린더
+    selected: Option<bool>,
+    /// 구글 캘린더 목록에서 아예 숨긴 캘린더
+    hidden: Option<bool>,
 }
 
 /// 달력에 색·이름을 붙일 단위. 구글 캘린더 하나, 할 일 목록 하나가 각각 하나.
@@ -395,11 +401,30 @@ pub struct RemoteCalendar {
     pub name: String,
     /// 할 일 목록은 구글이 색을 주지 않아서 None — 프런트가 정한다
     pub color: Option<String>,
+    /// 처음 받을 때 꺼둘지. 그 뒤로는 사용자가 설정에서 고른 값이 DB에 남는다
+    pub hidden: bool,
+}
+
+/// 캘린더 목록 한 줄을 우리 모양으로. 구글에서 체크를 꺼 둔 것과 공휴일 구독 캘린더
+/// ("대한민국의 휴일")는 꺼진 채로 시작한다 — 공휴일은 천문연구원 것과 두 번 뜬다
+fn to_calendar(entry: GCalendarListEntry) -> RemoteCalendar {
+    let hidden = !entry.selected.unwrap_or(true)
+        || entry.hidden.unwrap_or(false)
+        || entry.id.ends_with("#holiday@group.v.calendar.google.com");
+    RemoteCalendar {
+        id: format!("gcal:{}", entry.id),
+        name: entry
+            .summary_override
+            .or(entry.summary)
+            .unwrap_or_else(|| "구글 캘린더".to_string()),
+        color: entry.background_color,
+        hidden,
+    }
 }
 
 #[derive(Serialize)]
 pub struct GoogleEvents {
-    pub calendar: RemoteCalendar,
+    pub calendars: Vec<RemoteCalendar>,
     pub events: Vec<RemoteEvent>,
 }
 
@@ -411,14 +436,7 @@ async fn primary_calendar(http: &reqwest::Client, token: &str) -> Result<RemoteC
         &[],
     )
     .await?;
-    Ok(RemoteCalendar {
-        id: format!("gcal:{}", entry.id),
-        name: entry
-            .summary_override
-            .or(entry.summary)
-            .unwrap_or_else(|| "구글 캘린더".to_string()),
-        color: entry.background_color,
-    })
+    Ok(to_calendar(entry))
 }
 
 /// 취소됐거나 시작이 없는 일정은 None
@@ -430,6 +448,7 @@ fn to_remote_event(cal_id: &str, e: GEvent, palette: &GColors) -> Option<RemoteE
     let all_day = start.date.is_some();
     Some(RemoteEvent {
         id: format!("{cal_id}:{}", e.id),
+        calendar: cal_id.to_string(),
         title: e.summary.unwrap_or_else(|| "(제목 없음)".to_string()),
         start: start.date_time.or(start.date)?,
         end: e.end.and_then(|t| t.date_time.or(t.date)),
@@ -466,18 +485,57 @@ pub async fn google_add_event(
     let event = to_remote_event(&calendar.id, created, &GColors::default())
         .ok_or("구글이 만든 일정을 돌려주지 않았습니다")?;
     Ok(GoogleEvents {
-        calendar,
+        calendars: vec![calendar],
         events: vec![event],
     })
 }
 
-/// time_min~time_max 구간의 기본 캘린더 일정. 반복 일정은 펼쳐서(singleEvents) 받는다.
+/// 캘린더 하나의 time_min~time_max 일정. 반복 일정은 펼쳐서(singleEvents) 받는다.
+async fn calendar_events(
+    http: &reqwest::Client,
+    token: &str,
+    calendar: &RemoteCalendar,
+    time_min: &str,
+    time_max: &str,
+    palette: &GColors,
+) -> Result<Vec<RemoteEvent>, String> {
+    let raw_id = calendar.id.strip_prefix("gcal:").unwrap_or(&calendar.id);
+    let url = format!("https://www.googleapis.com/calendar/v3/calendars/{}/events", enc(raw_id));
+    let mut out = Vec::new();
+    let mut page: Option<String> = None;
+    loop {
+        let mut query = vec![
+            ("timeMin", time_min.to_string()),
+            ("timeMax", time_max.to_string()),
+            ("singleEvents", "true".to_string()),
+            ("orderBy", "startTime".to_string()),
+            ("maxResults", "2500".to_string()),
+        ];
+        if let Some(p) = &page {
+            query.push(("pageToken", p.clone()));
+        }
+        let parsed: Paged<GEvent> = get_json(http, token, &url, &query).await?;
+        out.extend(
+            parsed
+                .items
+                .into_iter()
+                .filter_map(|e| to_remote_event(&calendar.id, e, palette)),
+        );
+        page = parsed.next_page_token;
+        if page.is_none() {
+            return Ok(out);
+        }
+    }
+}
+
+/// 캘린더 목록의 모든 캘린더에서 time_min~time_max 일정. 꺼 둔 캘린더도 받는다 —
+/// 설정에서 다시 켜면 동기화를 기다리지 않고 바로 보이게. 캘린더 하나가 실패하면(권한 등)
+/// 그 캘린더만 빼고 돌려준다 — 빠진 캘린더는 프런트가 갈아끼우지 않아서 예전 데이터가 남는다
 #[tauri::command]
 pub async fn google_events(time_min: String, time_max: String) -> Result<GoogleEvents, String> {
     let token = access_token().await?;
     let http = http()?;
 
-    let calendar = primary_calendar(&http, &token).await?;
     let palette: GColors = get_json(
         &http,
         &token,
@@ -486,37 +544,39 @@ pub async fn google_events(time_min: String, time_max: String) -> Result<GoogleE
     )
     .await?;
 
-    let mut out = Vec::new();
+    let mut entries = Vec::new();
     let mut page: Option<String> = None;
-
     loop {
-        let mut query = vec![
-            ("timeMin", time_min.clone()),
-            ("timeMax", time_max.clone()),
-            ("singleEvents", "true".to_string()),
-            ("orderBy", "startTime".to_string()),
-            ("maxResults", "2500".to_string()),
-        ];
+        let mut query = vec![("maxResults", "250".to_string())];
         if let Some(p) = &page {
             query.push(("pageToken", p.clone()));
         }
-        let parsed: Paged<GEvent> = get_json(&http, &token, EVENTS_URL, &query).await?;
-
-        out.extend(
-            parsed
-                .items
-                .into_iter()
-                .filter_map(|e| to_remote_event(&calendar.id, e, &palette)),
-        );
-
+        let parsed: Paged<GCalendarListEntry> = get_json(
+            &http,
+            &token,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            &query,
+        )
+        .await?;
+        entries.extend(parsed.items);
         page = parsed.next_page_token;
         if page.is_none() {
-            return Ok(GoogleEvents {
-                calendar,
-                events: out,
-            });
+            break;
         }
     }
+
+    let mut calendars = Vec::new();
+    let mut events = Vec::new();
+    for calendar in entries.into_iter().map(to_calendar) {
+        match calendar_events(&http, &token, &calendar, &time_min, &time_max, &palette).await {
+            Ok(list) => {
+                events.extend(list);
+                calendars.push(calendar);
+            }
+            Err(e) => eprintln!("[google] {} 일정 못 받음: {e}", calendar.name),
+        }
+    }
+    Ok(GoogleEvents { calendars, events })
 }
 
 // ---------- 할 일 ----------
@@ -638,6 +698,7 @@ fn list_calendar(l: GTaskList) -> RemoteCalendar {
         id: format!("gtask:{}", l.id),
         name: l.title.unwrap_or_else(|| "할 일".to_string()),
         color: None,
+        hidden: false,
     }
 }
 
@@ -672,6 +733,35 @@ pub async fn google_set_done(id: String, done: bool) -> Result<(), String> {
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::{to_calendar, GCalendarListEntry};
+
+    fn entry(id: &str, selected: Option<bool>, hidden: Option<bool>) -> GCalendarListEntry {
+        GCalendarListEntry {
+            id: id.into(),
+            summary: Some("이름".into()),
+            summary_override: None,
+            background_color: None,
+            selected,
+            hidden,
+        }
+    }
+
+    #[test]
+    fn 처음_켜고_끄기() {
+        assert!(!to_calendar(entry("me@gmail.com", Some(true), None)).hidden, "기본 캘린더는 켜짐");
+        assert!(!to_calendar(entry("work@group.calendar.google.com", None, None)).hidden, "selected가 없으면 켜짐");
+        assert!(to_calendar(entry("x@group.calendar.google.com", Some(false), None)).hidden, "구글에서 체크 끈 것");
+        assert!(to_calendar(entry("y@group.calendar.google.com", Some(true), Some(true))).hidden, "목록에서 숨긴 것");
+        assert!(
+            to_calendar(entry("ko.south_korea#holiday@group.v.calendar.google.com", Some(true), None)).hidden,
+            "공휴일 구독은 천문연구원 것과 겹쳐서 끔"
+        );
+        assert_eq!(to_calendar(entry("me@gmail.com", None, None)).id, "gcal:me@gmail.com");
+    }
 }
 
 #[cfg(test)]
