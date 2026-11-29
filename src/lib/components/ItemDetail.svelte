@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { whenText, ymd, DEFAULT_COLOR, HOLIDAY_CALENDAR, type DayItem } from './calendar';
-  import { googleGet, isGoogle, updateItem } from './google';
+  import { whenText, ymd, DEFAULT_COLOR, HOLIDAY_CALENDAR, type DayItem } from '$lib/calendar';
+  import { googleGet, isGoogle, updateItem } from '$lib/data/google';
 
   /** 오른쪽 사이드바의 일정 한 개 화면. 구글 항목은 DB에 없는 필드(장소·설명·참석자…)를 열 때 받아온다 */
   let {

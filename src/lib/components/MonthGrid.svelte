@@ -10,8 +10,8 @@
     DEFAULT_COLOR,
     type DayItem,
     type WeekStart
-  } from './calendar';
-  import { today } from './today.svelte';
+  } from '$lib/calendar';
+  import { today } from '$lib/state/today.svelte';
 
   let {
     year,

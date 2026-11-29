@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { HOLIDAY_CALENDAR, parseWhen, type Calendar, type DayItem } from './calendar';
+import { HOLIDAY_CALENDAR, parseWhen, type Calendar, type DayItem } from '$lib/calendar';
 import { replaceCalendars } from './db';
 
 const CALENDAR: Calendar = { id: HOLIDAY_CALENDAR, name: '공휴일', color: '#0b8043' };

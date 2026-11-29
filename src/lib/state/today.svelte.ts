@@ -1,4 +1,4 @@
-import { ymd } from './calendar';
+import { ymd } from '$lib/calendar';
 
 /**
  * 오늘 날짜(YYYY-MM-DD). 1분마다 확인해서 자정을 넘기면 바뀐다 — 창을 며칠씩 켜 두니까.

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getVersion } from '@tauri-apps/api/app';
-  import icon from '../../src-tauri/icons/128x128.png';
+  import icon from '../../../src-tauri/icons/128x128.png';
   // Pretendard(OFL 1.1)는 라이선스 전문을 같이 배포해야 한다 — 빌드에 그대로 넣어 앱 안에서 보여준다
   import ofl from 'pretendard/dist/LICENSE.txt?raw';
 

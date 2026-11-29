@@ -7,8 +7,8 @@
     DEFAULT_COLOR,
     HOLIDAY_CALENDAR,
     type DayItem
-  } from './calendar';
-  import { today } from './today.svelte';
+  } from '$lib/calendar';
+  import { today } from '$lib/state/today.svelte';
 
   /**
    * 일정 목록. from~to는 지금 DB에서 읽어 둔 구간이고, 스크롤해서 다른 달로 넘어가면 부모가

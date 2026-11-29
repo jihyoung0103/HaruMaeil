@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { ymd, parseWhen, DEFAULT_COLOR, type Calendar, type DayItem } from './calendar';
+import { ymd, parseWhen, DEFAULT_COLOR, type Calendar, type DayItem } from '$lib/calendar';
 import { replaceCalendars, saveRemote, saveItem } from './db';
 
 export interface GoogleStatus {

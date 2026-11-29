@@ -1,5 +1,5 @@
-import type { DayItem } from './calendar';
-import { listRange } from './db';
+import type { DayItem } from '$lib/calendar';
+import { listRange } from '$lib/data/db';
 
 /**
  * 한 창 안의 일정·할 일 원본. 월 격자와 사이드 패널이 이 배열 안의 **같은 객체**를 참조한다 —

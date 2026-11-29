@@ -1,37 +1,18 @@
 <script lang="ts">
-  import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import MonthGrid from '$lib/MonthGrid.svelte';
-  import Agenda from '$lib/Agenda.svelte';
-  import About from '$lib/About.svelte';
-  import ItemDetail from '$lib/ItemDetail.svelte';
-  import ContextMenu, { type MenuState } from '$lib/ContextMenu.svelte';
-  import {
-    monthCells,
-    coversDay,
-    itemDays,
-    LOCAL_CALENDAR,
-    HOLIDAY_CALENDAR,
-    type Calendar,
-    type DayItem,
-    type WeekStart
-  } from '$lib/calendar';
-  import { saveItem, deleteItem, listCalendars, setCalendarHidden, ITEMS_CHANGED } from '$lib/db';
-  import { itemStore, loadItems } from '$lib/items.svelte';
-  import { ensureHolidays } from '$lib/holidays';
-  import { prefs, setWeekStart } from '$lib/prefs.svelte';
-  import {
-    googleStatus,
-    googleConnect,
-    googleDisconnect,
-    syncGoogle,
-    addToGoogle,
-    isGoogle,
-    googleDelete,
-    googleSetDone,
-    type GoogleStatus
-  } from '$lib/google';
+  import MonthGrid from '$lib/components/MonthGrid.svelte';
+  import Agenda from '$lib/components/Agenda.svelte';
+  import ItemDetail from '$lib/components/ItemDetail.svelte';
+  import Settings from '$lib/components/Settings.svelte';
+  import ContextMenu, { type MenuState } from '$lib/components/ContextMenu.svelte';
+  import { monthCells, coversDay, itemDays, LOCAL_CALENDAR, HOLIDAY_CALENDAR, type DayItem } from '$lib/calendar';
+  import { saveItem, deleteItem, ITEMS_CHANGED } from '$lib/data/db';
+  import { itemStore, loadItems } from '$lib/state/items.svelte';
+  import { ensureHolidays } from '$lib/data/holidays';
+  import { prefs } from '$lib/state/prefs.svelte';
+  import { sync, useAutoSync } from '$lib/state/sync.svelte';
+  import { addToGoogle, isGoogle, googleDelete, googleSetDone } from '$lib/data/google';
 
   const now = new Date();
   let year = $state(now.getFullYear());
@@ -89,15 +70,15 @@
 
   // 구글에 연결돼 있으면 구글에 만들고, 아니면 이 컴퓨터에만 둔다
   async function add() {
-    if (!selected || !draft.trim() || busy) return;
+    if (!selected || !draft.trim() || adding) return;
     const [h, m] = draftTime ? draftTime.split(':').map(Number) : [0, 0];
     const when = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate(), h, m);
     // 할 일은 시각 입력칸이 없어서 항상 종일, 일정은 시각을 비우면 종일
     const allDay = draftKind === 'task' || !draftTime;
     const base = { id: crypto.randomUUID(), title: draft, calendarId: LOCAL_CALENDAR, allDay };
-    busy = true; // 구글 왕복 중에 Enter를 또 눌러 두 번 만들지 않게
+    adding = true; // 구글 왕복 중에 Enter를 또 눌러 두 번 만들지 않게
     try {
-      if (gs.connected) await addToGoogle(draftKind, draft.trim(), when, allDay);
+      if (sync.status.connected) await addToGoogle(draftKind, draft.trim(), when, allDay);
       else
         await saveItem(
           draftKind === 'task'
@@ -111,9 +92,10 @@
       // 구글에 못 만들었으면 로컬에도 안 넣는다. 입력은 남겨둬서 다시 누르면 된다
       error = String(e);
     } finally {
-      busy = false;
+      adding = false;
     }
   }
+  let adding = $state(false);
 
   async function toggleDone(item: DayItem) {
     try {
@@ -162,145 +144,8 @@
     }
   }
 
-  // ---- 구글 연동 ----
-  let gs = $state<GoogleStatus>({ hasClientId: false, connected: false });
-  let googleMsg = $state('');
-  let busy = $state(false);
-
-  const refreshStatus = async () => (gs = await googleStatus());
-  $effect(() => void refreshStatus());
-
-  async function run(label: string, fn: () => Promise<string>) {
-    busy = true;
-    googleMsg = `${label} 중…`;
-    try {
-      googleMsg = await fn();
-    } catch (e) {
-      googleMsg = String(e);
-    }
-    await refreshStatus();
-    busy = false;
-  }
-
-  // 마지막 동기화 — 앱을 다시 켜도 보이게 저장해둔다
-  const LAST_SYNC = 'harumaeil.lastSync';
-  type LastSync = { at: number; events: number; tasks: number };
-  let lastSync = $state<LastSync | null>(
-    (() => {
-      try {
-        return JSON.parse(localStorage.getItem(LAST_SYNC) ?? 'null');
-      } catch {
-        return null;
-      }
-    })()
-  );
-  function recordSync(n: { events: number; tasks: number } | null) {
-    lastSync = n && { at: Date.now(), ...n };
-    clock = Date.now();
-    try {
-      if (lastSync) localStorage.setItem(LAST_SYNC, JSON.stringify(lastSync));
-      else localStorage.removeItem(LAST_SYNC);
-    } catch {
-      // 저장 못 해도 이번 실행에서는 보인다
-    }
-  }
-
-  // "N분 전"이 시간이 지나면 저절로 바뀌게
-  let clock = $state(Date.now());
-  $effect(() => {
-    const t = setInterval(() => (clock = Date.now()), 30_000);
-    return () => clearInterval(t);
-  });
-  const rtf = new Intl.RelativeTimeFormat('ko', { numeric: 'auto' });
-  function ago(at: number) {
-    const s = (clock - at) / 1000;
-    if (s < 60) return '방금';
-    if (s < 3600) return rtf.format(-Math.floor(s / 60), 'minute');
-    if (s < 86400) return rtf.format(-Math.floor(s / 3600), 'hour');
-    return rtf.format(-Math.floor(s / 86400), 'day'); // 어제, 그저께, N일 전
-  }
-
-  // ---- 자동 동기화 (P1-4) ----
-  // 달 단위로 언제 가져왔는지 기억해서, 최근 5분 안에 가져온 달은 건너뛴다 (달을 왔다 갔다 할 때)
-  const FRESH = 5 * 60_000;
-  const syncedAt = new Map<string, number>(); // 'YYYY-M' → 가져온 시각
-  let queue: Promise<unknown> = Promise.resolve();
-  // 도는 동안 띠와 목록 위로 빛이 지나간다 (스켈레톤 로더처럼, 단 내용은 그대로 보인 채로)
-  let syncing = $state(false);
-
-  /** from~to가 걸친 달 중 오래된 것만 가져온다. 한 번에 하나씩 — 겹치면 지우고 넣기가 꼬인다 */
-  function syncMonths(from: Date, to: Date, force = false): Promise<void> {
-    const job = queue.then(async () => {
-      const months: Date[] = [];
-      for (let d = new Date(from.getFullYear(), from.getMonth(), 1); d <= to; d = new Date(d.getFullYear(), d.getMonth() + 1, 1))
-        months.push(d);
-      const key = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}`;
-      // 앞에서 기다린 동기화가 이미 가져왔을 수 있어서 차례가 왔을 때 본다
-      const stale = months.filter((d) => force || !(Date.now() - (syncedAt.get(key(d)) ?? 0) < FRESH));
-      if (!stale.length) return;
-      const a = stale[0];
-      const b = stale[stale.length - 1];
-      syncing = true;
-      const t0 = Date.now();
-      try {
-        recordSync(await syncGoogle(a, new Date(b.getFullYear(), b.getMonth() + 1, 0)));
-      } finally {
-        // 금방 끝나면 깜빡이고 말아서 빛이 한 번은 다 지나가게 (애니메이션 1.3초)
-        await new Promise((r) => setTimeout(r, Math.max(0, 1300 - (Date.now() - t0))));
-        syncing = false;
-      }
-      const at = Date.now();
-      for (const d of months) if (d >= a && d <= b) syncedAt.set(key(d), at);
-    });
-    queue = job.catch(() => {});
-    return job;
-  }
-
-  // 자동은 실패해도 조용히 — 이전 데이터가 남아 있고 "마지막 동기화 N분 전"이 오래돼 보인다
-  const autoSync = (from: Date, to: Date) =>
-    syncMonths(from, to).catch((e) => console.warn('자동 동기화 실패', e));
-
-  // 앱 켤 때(연결 확인되면) + 달 이동할 때. 빠르게 넘기면 멈추고 0.5초 뒤에만
-  $effect(() => {
-    if (!gs.connected) return;
-    const from = winFrom;
-    const to = winTo;
-    const t = setTimeout(() => autoSync(from, to), 500);
-    return () => clearTimeout(t);
-  });
-
-  // 켜둔 동안 15분마다 — 폰에서 바꾼 게 위젯에도 오게. 위젯은 이번 달을 보니 그 달도
-  $effect(() => {
-    if (!gs.connected) return;
-    const t = setInterval(() => {
-      autoSync(winFrom, winTo);
-      const n = new Date();
-      autoSync(new Date(n.getFullYear(), n.getMonth() - 1, 1), new Date(n.getFullYear(), n.getMonth() + 2, 0));
-    }, 15 * 60_000);
-    return () => clearInterval(t);
-  });
-
-  // 연결 직후 바로 한 번 가져온다. 안 그러면 연결했는데 화면이 그대로라 실패한 줄 안다
-  const connect = () =>
-    run('연결', async () => {
-      await googleConnect();
-      await syncMonths(winFrom, winTo, true);
-      return '';
-    });
-
-  const disconnect = () =>
-    run('해제', async () => {
-      await googleDisconnect();
-      syncedAt.clear();
-      recordSync(null);
-      return '연결을 해제했습니다.';
-    });
-
-  const sync = () =>
-    run('동기화', async () => {
-      await syncMonths(winFrom, winTo, true);
-      return ''; // 결과는 "마지막 동기화" 줄이 보여준다
-    });
+  // ---- 구글 자동 동기화 (state/sync) ----
+  useAutoSync(() => ({ from: winFrom, to: winTo }));
 
   // ---- 양쪽 사이드바 ----
   // 열림 여부는 이 PC 화면 취향이라 localStorage면 충분. 처음엔 열어서 있다는 걸 보여준다
@@ -340,25 +185,7 @@
   }
 
   // ---- 설정 팝업 ----
-  // <dialog>를 쓰면 Esc로 닫기, 바깥 어둡게, 포커스 가두기가 브라우저 기본으로 따라온다
-  let settings: HTMLDialogElement;
-  // 캘린더 켜고 끄기 목록 — 설정을 열 때마다 DB에서 (동기화로 새 캘린더가 생겼을 수 있다)
-  let calendars = $state<Calendar[]>([]);
-  async function openSettings() {
-    settings.showModal();
-    calendars = await listCalendars().catch(() => calendars);
-  }
-  async function toggleCalendar(c: Calendar) {
-    c.hidden = !c.hidden;
-    try {
-      await setCalendarHidden(c.id, c.hidden);
-    } catch (e) {
-      c.hidden = !c.hidden;
-      error = String(e);
-    }
-  }
-  const calendarKind = (id: string) =>
-    id.startsWith('gtask:') ? '할 일' : id === HOLIDAY_CALENDAR ? '공휴일' : id === LOCAL_CALENDAR ? '이 컴퓨터' : '';
+  let settings: ReturnType<typeof Settings>;
   // 그날 팝업 — 그날 항목 보기·지우기와 추가. 날짜 우클릭 메뉴에서 연다 (격자·일정 목록)
   let dayDlg: HTMLDialogElement;
   function openDay(d: Date, kind?: 'event' | 'task') {
@@ -409,35 +236,12 @@
     return () => void un.then((f) => f());
   });
 
-  // 위젯은 벽지 레이어에 있어 입력을 못 받는다. 옮기려면 잠깐 떼어내야 함
-  let editingWidget = $state(false);
-  let widgetError = $state('');
-  let widgetOn = $state(true);
-  $effect(() => void invoke<boolean>('widget_visible').then((v) => (widgetOn = v)));
-  async function toggleWidget() {
-    try {
-      await invoke('widget_show', { on: !widgetOn });
-      widgetOn = !widgetOn;
-      widgetError = '';
-    } catch (e) {
-      widgetError = String(e);
-    }
-  }
-  async function toggleWidgetEdit() {
-    try {
-      await invoke('widget_edit', { on: !editingWidget });
-      editingWidget = !editingWidget;
-      widgetError = '';
-    } catch (e) {
-      widgetError = String(e);
-    }
-  }
 </script>
 
 <svelte:window oncontextmenu={blockNativeMenu} />
 <ContextMenu bind:menu />
 
-<main class:syncing>
+<main class:syncing={sync.running}>
   <!-- 헤더가 타이틀 바를 겸한다: 빈 곳을 잡고 창 이동, 더블클릭으로 최대화.
        Tauri는 속성이 붙은 요소 자체를 잡았을 때만 끌기 때문에 제목에도 따로 붙인다 -->
   <header data-tauri-drag-region>
@@ -474,7 +278,7 @@
       <button class="nav-item" disabled title="준비 중"
         ><span class="glyph">&#xE8C0;</span>주간</button
       >
-      <button class="nav-item bottom" onclick={openSettings}
+      <button class="nav-item bottom" onclick={() => settings.open()}
         ><span class="glyph">&#xE713;</span>설정</button
       >
     </nav>
@@ -522,123 +326,7 @@
     </aside>
   </div>
 
-  <!-- 바깥(어두운 부분)을 누르면 닫는다. dialog 자체가 클릭 대상이면 바깥을 누른 것 -->
-  <dialog
-    class="settings"
-    bind:this={settings}
-    onclick={(e) => {
-      if (e.target === settings) settings.close();
-    }}
-  >
-    <div class="sheet">
-      <div class="dlg-head">
-        <h2>설정</h2>
-        <button class="icon" onclick={() => settings.close()} aria-label="닫기">&#xE8BB;</button>
-      </div>
-
-      <section>
-        <h3>표시</h3>
-        <div class="field">
-          주 시작 요일
-          <!-- 둘 중 하나라 펼치는 목록 대신 바로 누르는 토글 -->
-          <div class="seg" role="radiogroup" aria-label="주 시작 요일">
-            {#each [[0, '일요일'], [1, '월요일']] as const as [v, name] (v)}
-              <button
-                role="radio"
-                aria-checked={prefs.weekStart === v}
-                class:on={prefs.weekStart === v}
-                onclick={() => setWeekStart(v as WeekStart)}>{name}</button
-              >
-            {/each}
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h3>
-          구글 캘린더
-          <span class="state"
-            >{gs.connected ? '연결됨' : gs.hasClientId ? '연결 안 됨' : '설정 필요'}</span
-          >
-        </h3>
-
-        {#if !gs.hasClientId}
-          <p class="hint">
-            이 빌드에 구글 자격증명이 없습니다. <code>src-tauri/google-client.json</code>을 넣고
-            다시 빌드하세요.
-          </p>
-        {/if}
-
-        <div class="row">
-          <button onclick={connect} disabled={busy || !gs.hasClientId}>
-            {gs.connected ? '다시 연결' : '연결하기'}
-          </button>
-          <button onclick={sync} disabled={busy || !gs.connected}>지금 새로고침</button>
-          <button onclick={disconnect} disabled={busy || !gs.connected}>연결 해제</button>
-        </div>
-
-        {#if lastSync}
-          <p class="hint">
-            마지막 동기화: {ago(lastSync.at)} (일정 {lastSync.events}건, 할 일 {lastSync.tasks}건
-            완료)
-          </p>
-        {/if}
-        {#if googleMsg}<p class="hint">{googleMsg}</p>{/if}
-      </section>
-
-      <section>
-        <h3>표시할 캘린더</h3>
-        <ul class="cals">
-          {#each calendars as c (c.id)}
-            <li>
-              <label>
-                <span class="cal-name"
-                  ><span class="dot" style:background={c.color}></span>{c.name}{#if calendarKind(c.id)}<span
-                      class="state">{calendarKind(c.id)}</span
-                    >{/if}</span
-                >
-                <input type="checkbox" checked={!c.hidden} onchange={() => toggleCalendar(c)} />
-              </label>
-            </li>
-          {/each}
-        </ul>
-        <p class="hint">끈 캘린더는 달력과 위젯에서 빠집니다. 구글에서 체크를 꺼 둔 캘린더와 공휴일 구독 캘린더는 처음에 꺼져 있습니다.</p>
-      </section>
-
-      <section>
-        <h3>위젯</h3>
-        <label>
-          바탕화면에 표시
-          <!-- 위치 조정 중에 끄면 떼어낸 창이 숨은 채 남는다 -->
-          <input
-            type="checkbox"
-            checked={widgetOn}
-            disabled={editingWidget}
-            onchange={(e) => {
-              e.currentTarget.checked = widgetOn; // 실제 반영은 성공한 뒤 widgetOn이 바꾼다
-              toggleWidget();
-            }}
-          />
-        </label>
-        <div class="row">
-          <button class:editing={editingWidget} onclick={toggleWidgetEdit} disabled={!widgetOn}>
-            {editingWidget ? '위치 저장' : '위치 조정'}
-          </button>
-        </div>
-        <p class="hint">
-          {editingWidget
-            ? '바탕화면의 위젯을 끌어서 옮기고 모서리로 크기를 맞춘 뒤 저장하세요.'
-            : '위젯은 평소 바탕화면 아이콘 뒤에 있어 클릭을 받지 않습니다. 옮기려면 잠깐 떼어냅니다.'}
-        </p>
-        {#if widgetError}<p class="hint err">{widgetError}</p>{/if}
-      </section>
-
-      <section>
-        <h3>프로그램 정보</h3>
-        <About />
-      </section>
-    </div>
-  </dialog>
+  <Settings bind:this={settings} from={winFrom} to={winTo} />
 
   <!-- 입력칸은 늘 그려둔다. 그래야 showModal이 autofocus를 찾아 바로 입력할 수 있다 -->
   <dialog
@@ -688,10 +376,10 @@
         {/if}
         <!-- svelte-ignore a11y_autofocus -->
         <input placeholder="제목" bind:value={draft} autofocus />
-        <button type="submit" disabled={busy}>추가</button>
+        <button type="submit" disabled={adding}>추가</button>
       </form>
       {#if error}<p class="hint err">{error}</p>{/if}
-      {#if !gs.connected}<p class="hint">구글에 연결하지 않아 이 컴퓨터에만 저장됩니다.</p>{/if}
+      {#if !sync.status.connected}<p class="hint">구글에 연결하지 않아 이 컴퓨터에만 저장됩니다.</p>{/if}
     </div>
   </dialog>
 </main>
@@ -946,29 +634,6 @@
     background: var(--layer-solid);
     color: inherit;
   }
-  /* 두세 개 중 하나를 고르는 토글 (Fluent 분할 버튼) */
-  .seg {
-    display: inline-flex;
-    padding: 2px;
-    gap: 2px;
-    border: 1px solid var(--stroke);
-    border-radius: 6px;
-    background: var(--control);
-  }
-  .seg button {
-    height: 28px;
-    border: 0;
-    border-radius: 4px;
-    background: none;
-  }
-  .seg button.on {
-    background: var(--accent);
-    color: var(--on-accent);
-    font-weight: 600;
-  }
-  .seg button.on:hover {
-    background: var(--accent);
-  }
   input:focus,
   select:focus {
     outline: none;
@@ -987,11 +652,6 @@
   .today {
     margin-left: auto;
   }
-  .editing {
-    border-color: var(--danger);
-    color: var(--danger);
-  }
-
   /* 아이콘만 있는 버튼(달 이동, 톱니, 닫기) — 평소엔 면 없이, 올리면 옅게 */
   .icon {
     font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
@@ -1030,57 +690,6 @@
     font-size: 1.15rem;
     font-weight: 600;
     margin: 0;
-  }
-  .settings section {
-    padding-top: 0.8rem;
-    margin-top: 0.8rem;
-    border-top: 1px solid var(--stroke);
-  }
-  .settings h3 {
-    display: flex;
-    align-items: baseline;
-    gap: 0.4rem;
-    font-size: 0.9rem;
-    margin: 0 0 0.5rem;
-  }
-  .settings .state {
-    font-size: 0.78rem;
-    font-weight: 400;
-    opacity: 0.6;
-  }
-  .settings label,
-  .settings .field {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-  }
-  .settings label + .row {
-    margin-top: 0.5rem;
-  }
-  .cals {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 0.35rem;
-  }
-  .cal-name {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-  .dot {
-    flex-shrink: 0;
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
-  }
-  .settings .row {
-    display: flex;
-    gap: 0.4rem;
-    flex-wrap: wrap;
   }
   .hint {
     margin: 0.4rem 0 0;

@@ -1,6 +1,6 @@
 import Database from '@tauri-apps/plugin-sql';
 import { emit } from '@tauri-apps/api/event';
-import type { Calendar, DayItem } from './calendar';
+import type { Calendar, DayItem } from '$lib/calendar';
 
 /** 쓰기가 일어나면 모든 창이 다시 읽게. 위젯도 이걸 듣는다 */
 export const ITEMS_CHANGED = 'items-changed';

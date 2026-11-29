@@ -1,12 +1,12 @@
 <script lang="ts">
   import { listen } from '@tauri-apps/api/event';
-  import MonthGrid from '$lib/MonthGrid.svelte';
-  import DayPanel from '$lib/DayPanel.svelte';
+  import MonthGrid from '$lib/components/MonthGrid.svelte';
+  import DayPanel from '$lib/components/DayPanel.svelte';
   import { monthCells, parseWhen } from '$lib/calendar';
-  import { ITEMS_CHANGED } from '$lib/db';
-  import { itemStore, loadItems } from '$lib/items.svelte';
-  import { prefs } from '$lib/prefs.svelte';
-  import { today as todayKey } from '$lib/today.svelte';
+  import { ITEMS_CHANGED } from '$lib/data/db';
+  import { itemStore, loadItems } from '$lib/state/items.svelte';
+  import { prefs } from '$lib/state/prefs.svelte';
+  import { today as todayKey } from '$lib/state/today.svelte';
 
   // 자정·월말을 넘기면 오늘과 달이 따라 바뀐다 (위젯은 달을 넘기는 버튼이 없다)
   const today = $derived(parseWhen(todayKey.key));

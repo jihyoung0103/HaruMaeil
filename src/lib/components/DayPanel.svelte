@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { dayGroups, hhmm, itemDate, itemDays, DEFAULT_COLOR, type DayItem } from './calendar';
+  import { dayGroups, hhmm, itemDate, itemDays, DEFAULT_COLOR, type DayItem } from '$lib/calendar';
 
   // items는 원본(itemStore.items)을 그대로 받는다. 묶음은 $derived로 걸러낼 뿐 복사하지 않는다
   let { day, items }: { day: Date; items: DayItem[] } = $props();

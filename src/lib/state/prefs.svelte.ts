@@ -1,4 +1,4 @@
-import type { WeekStart } from './calendar';
+import type { WeekStart } from '$lib/calendar';
 
 /**
  * 화면 설정. 메인 창과 위젯은 같은 출처라 localStorage를 공유하고, 한쪽에서 바꾸면
