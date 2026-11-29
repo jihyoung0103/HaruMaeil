@@ -4,9 +4,10 @@
   import MonthGrid from '$lib/components/MonthGrid.svelte';
   import Agenda from '$lib/components/Agenda.svelte';
   import ItemDetail from '$lib/components/ItemDetail.svelte';
+  import ItemForm, { type FormValue } from '$lib/components/ItemForm.svelte';
   import Settings from '$lib/components/Settings.svelte';
   import ContextMenu, { type MenuState } from '$lib/components/ContextMenu.svelte';
-  import { monthCells, coversDay, itemDays, LOCAL_CALENDAR, HOLIDAY_CALENDAR, type DayItem } from '$lib/calendar';
+  import { monthCells, ymd, LOCAL_CALENDAR, type DayItem } from '$lib/calendar';
   import { saveItem, deleteItem, ITEMS_CHANGED } from '$lib/data/db';
   import { itemStore, loadItems } from '$lib/state/items.svelte';
   import { ensureHolidays } from '$lib/data/holidays';
@@ -18,16 +19,11 @@
   let year = $state(now.getFullYear());
   let month = $state(now.getMonth() + 1);
 
-  let selected = $state<Date | null>(null);
   let error = $state('');
   let holidayError = $state('');
 
   // 격자가 그리는 42칸. 주 시작 요일에 따라 앞뒤 하루씩 달라진다
   const cells = $derived(monthCells(year, month, prefs.weekStart));
-
-  let draft = $state('');
-  let draftKind = $state<'event' | 'task'>('event');
-  let draftTime = $state('');
 
   // 읽는 구간: 보고 있는 달 앞뒤 3개월. 격자 42칸도 이 안에 든다. 오른쪽 일정 목록이 이 구간을
   // 스크롤하다 다른 달로 넘어가면 달이 바뀌고 구간도 따라 옮겨간다
@@ -63,39 +59,41 @@
     return () => void un.then((f) => f());
   });
 
-  // 여러 날 일정은 가운데 날짜를 눌러도 나온다
-  const dayItems = $derived(
-    selected ? itemStore.items.filter((i) => coversDay(i, selected!)) : []
-  );
-
-  // 구글에 연결돼 있으면 구글에 만들고, 아니면 이 컴퓨터에만 둔다
-  async function add() {
-    if (!selected || !draft.trim() || adding) return;
-    const [h, m] = draftTime ? draftTime.split(':').map(Number) : [0, 0];
-    const when = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate(), h, m);
-    // 할 일은 시각 입력칸이 없어서 항상 종일, 일정은 시각을 비우면 종일
-    const allDay = draftKind === 'task' || !draftTime;
-    const base = { id: crypto.randomUUID(), title: draft, calendarId: LOCAL_CALENDAR, allDay };
-    adding = true; // 구글 왕복 중에 Enter를 또 눌러 두 번 만들지 않게
-    try {
-      if (sync.status.connected) await addToGoogle(draftKind, draft.trim(), when, allDay);
-      else
-        await saveItem(
-          draftKind === 'task'
-            ? { ...base, kind: 'task', due: when, done: false }
-            : { ...base, kind: 'event', start: when }
-        );
-      draft = '';
-      draftTime = '';
-      dayDlg.close();
-    } catch (e) {
-      // 구글에 못 만들었으면 로컬에도 안 넣는다. 입력은 남겨둬서 다시 누르면 된다
-      error = String(e);
-    } finally {
-      adding = false;
-    }
+  // ---- 새 일정·할 일 (오른쪽 사이드바에 빈 폼) ----
+  // 날짜 우클릭 메뉴에서 연다. 상세보다 위에 덮는다
+  let creating = $state<{ kind: 'event' | 'task'; day: Date } | null>(null);
+  function startCreate(kind: 'event' | 'task', d: Date) {
+    detailId = null;
+    creating = { kind, day: d };
+    if (!agendaOpen) toggleAgenda();
   }
-  let adding = $state(false);
+  // 제목만 쓰고 Enter면 그날 종일로 — '종일'을 끄면 시각은 9~10시로 채워져 있다
+  const blank = (d: Date) => ({
+    title: '',
+    allDay: true,
+    sd: ymd(d),
+    st: '09:00',
+    ed: ymd(d),
+    et: '10:00',
+    location: '',
+    description: ''
+  });
+
+  // 구글에 연결돼 있으면 구글에 만들고, 아니면 이 컴퓨터에만 둔다.
+  // 구글에 못 만들었으면 로컬에도 안 넣는다 — 폼이 오류를 보여주고 입력은 남겨둔다
+  async function create(v: FormValue) {
+    const kind = creating!.kind;
+    if (sync.status.connected) await addToGoogle(kind, v);
+    else {
+      const base = { id: crypto.randomUUID(), title: v.title, calendarId: LOCAL_CALENDAR, allDay: v.allDay };
+      await saveItem(
+        kind === 'task'
+          ? { ...base, kind: 'task', due: v.start, done: false }
+          : { ...base, kind: 'event', start: v.start, end: v.end }
+      );
+    }
+    creating = null;
+  }
 
   // box: 누른 체크박스. 브라우저가 먼저 체크를 바꿔 버려서, 실패하면 손으로 되돌린다
   async function toggleDone(item: DayItem, box?: HTMLInputElement) {
@@ -136,10 +134,8 @@
     jump = { to: new Date(d.getFullYear(), d.getMonth(), d.getDate()) };
   }
 
-  // 일정 목록 맨 위에 걸린 날 — 격자에 옅게 표시하고, 다른 달로 넘어가면 격자도 그 달로
-  let focused = $state<Date | null>(null);
-  function followAgenda(y: number, m: number, day: Date | null) {
-    focused = day;
+  // 일정 목록을 스크롤해 다른 달로 넘어가면 격자도 그 달로
+  function followAgenda(y: number, m: number) {
     if (y !== year || m !== month) {
       year = y;
       month = m;
@@ -176,38 +172,30 @@
   let detailId = $state<string | null>(null);
   const detailItem = $derived(detailId ? (itemStore.items.find((i) => i.id === detailId) ?? null) : null);
   function openItem(i: DayItem) {
+    creating = null;
     detailId = i.id;
-    selected = itemDays(i)?.[0] ?? null; // 어느 날 일정인지 격자에 표시
     if (!agendaOpen) toggleAgenda();
   }
 
   // ---- 설정 팝업 ----
   let settings: ReturnType<typeof Settings>;
-  // 그날 팝업 — 그날 항목 보기·지우기와 추가. 날짜 우클릭 메뉴에서 연다 (격자·일정 목록)
-  let dayDlg: HTMLDialogElement;
-  function openDay(d: Date, kind?: 'event' | 'task') {
-    selected = d;
-    if (kind) draftKind = kind;
-    dayDlg.showModal();
-  }
 
-  // 날짜를 누르면 선택만 하고 오른쪽 목록을 그날로. 추가는 우클릭 메뉴에서
+  // 날짜를 누르면 오른쪽 목록을 그날로. 추가는 우클릭 메뉴에서. 격자엔 따로 표시하지 않는다 (테두리는 오늘만)
   function selectDay(d: Date) {
-    selected = d;
     detailId = null;
+    creating = null;
     jump = { to: d };
   }
 
   // ---- 우클릭 메뉴 ----
   let menu = $state<MenuState | null>(null);
   function dayMenu(d: Date, e: MouseEvent) {
-    selected = d; // 어느 날 메뉴인지 보이게
     menu = {
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: '일정 추가', icon: '\uE787', run: () => openDay(d, 'event') },
-        { label: '할 일 추가', icon: '\uE73E', run: () => openDay(d, 'task') }
+        { label: '일정 추가', icon: '\uE787', run: () => startCreate('event', d) },
+        { label: '할 일 추가', icon: '\uE73E', run: () => startCreate('task', d) }
       ]
     };
   }
@@ -262,7 +250,7 @@
   </header>
 
   {#if sync.authLost}
-    <button class="err auth" onclick={() => settings.open()}>
+    <button class="err auth" onclick={() => settings.open('google')}>
       구글 계정에 오류가 발생했습니다. 일정이 최신이 아닐 수 있어요 — 눌러서 다시 연결
     </button>
   {/if}
@@ -276,8 +264,6 @@
         {year}
         {month}
         items={itemStore.items}
-        {selected}
-        {focused}
         weekStart={prefs.weekStart}
         onDayClick={selectDay}
         onDayMenu={dayMenu}
@@ -287,7 +273,7 @@
     <!-- 보고 있는 달의 일정 목록. 닫히는 방식은 왼쪽 사이드바와 같다 -->
     <aside class="panel-wrap" class:open={agendaOpen} aria-label="일정 목록">
       <!-- 상세를 열어도 목록은 그대로 두고 가리기만 한다 — 돌아왔을 때 스크롤 자리가 남게 -->
-      <div class="layer" class:hidden={!!detailItem}>
+      <div class="layer" class:hidden={!!detailItem || !!creating}>
         {#if loaded}
           <Agenda
             from={loaded.from}
@@ -301,8 +287,33 @@
           />
         {/if}
       </div>
-      {#if detailItem}
+      {#if creating}
+        <!-- key: 다른 날·종류로 다시 열면 폼을 새로 (입력하던 값은 버린다) -->
+        {#key creating}
+          <div class="layer new">
+            <div class="new-head">
+              <button class="icon" onclick={() => (creating = null)} aria-label="목록으로" title="목록으로"
+                >&#xE72B;</button
+              >
+              <h2>
+                {creating.day.getMonth() + 1}월 {creating.day.getDate()}일 · 새 {creating.kind === 'task'
+                  ? '할 일'
+                  : '일정'}
+              </h2>
+            </div>
+            <ItemForm
+              kind={creating.kind}
+              init={blank(creating.day)}
+              extra={sync.status.connected}
+              note={sync.status.connected ? '' : '구글에 연결하지 않아 이 컴퓨터에만 저장됩니다.'}
+              onSubmit={create}
+              onCancel={() => (creating = null)}
+            />
+          </div>
+        {/key}
+      {:else if detailItem}
         <div class="layer">
+
           <ItemDetail
             item={detailItem}
             onClose={() => (detailId = null)}
@@ -316,60 +327,6 @@
 
   <Settings bind:this={settings} from={winFrom} to={winTo} />
 
-  <!-- 입력칸은 늘 그려둔다. 그래야 showModal이 autofocus를 찾아 바로 입력할 수 있다 -->
-  <dialog
-    class="day"
-    bind:this={dayDlg}
-    onclick={(e) => {
-      if (e.target === dayDlg) dayDlg.close();
-    }}
-  >
-    <div class="sheet">
-      <div class="dlg-head">
-        <h2>{selected ? `${selected.getMonth() + 1}월 ${selected.getDate()}일` : ''}</h2>
-        <button class="icon" onclick={() => dayDlg.close()} aria-label="닫기">&#xE8BB;</button>
-      </div>
-
-      <ul>
-        {#each dayItems as item (item.id)}
-          <li>
-            {#if item.kind === 'task'}
-              <input
-                type="checkbox"
-                checked={item.done}
-                onchange={(e) => toggleDone(item, e.currentTarget)}
-                aria-label="완료"
-              />
-            {/if}
-            <span class:done={item.done}>{item.title}</span>
-            {#if item.calendarId === HOLIDAY_CALENDAR}
-              <span class="src">공휴일</span>
-            {:else}
-              {#if isGoogle(item)}<span class="src">구글</span>{/if}
-              {#if !item.readonly}<button class="del" onclick={() => remove(item)} aria-label="삭제">✕</button>{/if}
-            {/if}
-          </li>
-        {:else}
-          <li class="empty">없음</li>
-        {/each}
-      </ul>
-
-      <form onsubmit={(e) => (e.preventDefault(), add())}>
-        <select bind:value={draftKind}>
-          <option value="event">일정</option>
-          <option value="task">할 일</option>
-        </select>
-        {#if draftKind === 'event'}
-          <input type="time" bind:value={draftTime} />
-        {/if}
-        <!-- svelte-ignore a11y_autofocus -->
-        <input placeholder="제목" bind:value={draft} autofocus />
-        <button type="submit" disabled={adding}>추가</button>
-      </form>
-      {#if error}<p class="hint err">{error}</p>{/if}
-      {#if !sync.status.connected}<p class="hint">구글에 연결하지 않아 이 컴퓨터에만 저장됩니다.</p>{/if}
-    </div>
-  </dialog>
 </main>
 
 <style>
@@ -548,9 +505,7 @@
   }
 
   /* Fluent 표준 컨트롤: 옅은 면 + 아래쪽이 조금 진한 테두리 */
-  button,
-  input,
-  select {
+  button {
     font: inherit;
     color: inherit;
     background: var(--control);
@@ -560,16 +515,6 @@
     height: 32px;
     box-sizing: border-box;
     padding: 0 11px;
-  }
-  /* 펼친 목록은 배경을 따로 안 주면 흰 바탕이라 흰 글자가 안 보인다 */
-  option {
-    background: var(--layer-solid);
-    color: inherit;
-  }
-  input:focus,
-  select:focus {
-    outline: none;
-    border-bottom: 2px solid var(--accent);
   }
   button {
     cursor: pointer;
@@ -597,37 +542,23 @@
     background: var(--subtle-hover);
   }
 
-  dialog {
-    width: min(28rem, 90vw);
-    padding: 0;
-    border: 1px solid var(--stroke);
-    border-radius: 8px;
-    background: var(--layer-solid);
-    color: inherit;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
+  /* 새 일정 폼 — 상세 화면과 같은 여백 */
+  .new {
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 0.4rem 1rem 1rem;
+    font-size: 14px;
   }
-  dialog::backdrop {
-    background: rgba(0, 0, 0, 0.3);
-  }
-  .sheet {
-    padding: 0.9rem 1rem 1.1rem;
-  }
-  .dlg-head {
+  .new-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 0.4rem;
+    gap: 0.25rem;
+    margin: 0 -0.6rem 0.75rem;
   }
-  .dlg-head h2 {
-    font-size: 1.15rem;
-    font-weight: 600;
+  .new h2 {
     margin: 0;
-  }
-  .hint {
-    margin: 0.4rem 0 0;
-    color: var(--text-2);
-    font-size: 12px;
-    line-height: 1.5;
+    font-size: 1rem;
+    font-weight: 600;
   }
 
   .err {
@@ -646,62 +577,4 @@
     text-decoration: underline;
   }
 
-  .day ul {
-    list-style: none;
-    margin: 0.4rem 0 0.8rem;
-    padding: 0;
-  }
-  .day li {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 32px;
-    padding: 0 0.4rem;
-    border-radius: 4px;
-  }
-  .day li:hover {
-    background: var(--subtle-hover);
-  }
-  .day li > span:first-of-type {
-    flex: 1;
-  }
-  .empty {
-    opacity: 0.5;
-  }
-  .done {
-    text-decoration: line-through;
-    opacity: 0.5;
-  }
-  .src {
-    font-size: 12px;
-    color: var(--text-2);
-  }
-  .del {
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border-color: transparent;
-    background: none;
-    color: var(--text-2);
-  }
-  .del:hover:not(:disabled) {
-    color: var(--danger);
-    background: var(--subtle-hover);
-  }
-  input[type='checkbox'] {
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    margin: 0;
-    accent-color: var(--accent);
-  }
-
-  form {
-    display: flex;
-    gap: 0.4rem;
-  }
-  form input[placeholder='제목'] {
-    flex: 1;
-    min-width: 0;
-  }
 </style>

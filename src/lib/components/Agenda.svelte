@@ -34,7 +34,7 @@
     onDayMenu?: (d: Date, e: MouseEvent) => void;
     onItemClick?: (i: DayItem) => void;
     /** 목록 맨 위에 걸린 달과 날(달 머리글뿐이면 null) */
-    onFocus?: (year: number, month: number, day: Date | null) => void;
+    onFocus?: (year: number, month: number) => void;
   } = $props();
 
   const DOW = ['일', '월', '화', '수', '목', '금', '토'];
@@ -78,15 +78,34 @@
       const mon = [...box.querySelectorAll<HTMLElement>('.mon')].find(
         (e) => e.getBoundingClientRect().bottom > top + 1
       );
-      if (!mon) return;
-      // 달 머리글은 위에 붙어 있으니 그 아래에 걸린 날을 본다. 몇 px만 삐져나온 날은 빼고
-      const head = mon.querySelector('h3')!.offsetHeight;
-      const sec = [...mon.querySelectorAll<HTMLElement>('section')].find(
-        (e) => e.getBoundingClientRect().bottom > top + head + 8
-      );
-      onFocus?.(+mon.dataset.y!, +mon.dataset.m!, sec ? new Date(+sec.dataset.t!) : null);
+      if (mon) onFocus?.(+mon.dataset.y!, +mon.dataset.m!);
     });
   }
+
+  // ---- 휠 한 칸 = 하루 ----
+  // 기본 휠은 100px씩이라 날이 반쯤 걸친다. 다음(이전) 날 묶음의 맨 위로 딱 맞춘다.
+  // 터치패드는 작은 값이 연달아 오니 모아서 한 칸만큼 차면 넘긴다
+  let wheelSum = 0;
+  function onWheel(e: WheelEvent) {
+    if (e.ctrlKey) return; // 확대·축소는 그대로
+    e.preventDefault();
+    wheelSum += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40; // 줄 단위로 오면 px로
+    if (Math.abs(wheelSum) < 40) return;
+    const down = wheelSum > 0;
+    wheelSum = 0;
+    const top = box.getBoundingClientRect().top;
+    // 각 날이 맨 위(달 머리글 아래)에 오려면 얼마나 움직여야 하나 — scroll-margin-top이 그 머리글 몫
+    const offs = [...box.querySelectorAll<HTMLElement>('section')].map(
+      (s) => s.getBoundingClientRect().top - top - parseFloat(getComputedStyle(s).scrollMarginTop)
+    );
+    const d = down ? offs.find((o) => o > 1) : offs.findLast((o) => o < -1);
+    if (d !== undefined) box.scrollBy({ top: d });
+  }
+  // passive로 붙으면 preventDefault가 안 먹어서 직접 붙인다
+  $effect(() => {
+    box.addEventListener('wheel', onWheel, { passive: false });
+    return () => box.removeEventListener('wheel', onWheel);
+  });
 
   // ---- 지정한 날로 스크롤 ----
   // 먼 달로 가면 그 달 데이터가 아직 안 읽혔을 수 있어서, 읽힌 구간에 들어올 때까지 기다렸다 한 번만 움직인다

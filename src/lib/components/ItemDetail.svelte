@@ -1,6 +1,7 @@
 <script lang="ts">
   import { whenText, ymd, DEFAULT_COLOR, HOLIDAY_CALENDAR, type DayItem } from '$lib/calendar';
   import { googleGet, isGoogle, updateItem } from '$lib/data/google';
+  import ItemForm, { type Fields, type FormValue } from './ItemForm.svelte';
 
   /** 오른쪽 사이드바의 일정 한 개 화면. 구글 항목은 DB에 없는 필드(장소·설명·참석자…)를 열 때 받아온다 */
   let {
@@ -77,23 +78,14 @@
     s ? new Date(s).toLocaleString('ko', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
   // ---- 수정 ----
-  let editing = $state(false);
-  let saving = $state(false);
-  let error = $state('');
-  let f = $state({ title: '', allDay: false, sd: '', st: '', ed: '', et: '', location: '', description: '' });
+  let editing = $state<Fields | null>(null);
   // 화면이 다른 항목으로 바뀌면 수정은 접는다
   $effect(() => {
     void itemId;
-    editing = false;
-    error = '';
+    editing = null;
   });
 
   const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const at = (date: string, time = '00:00') => {
-    const [y, mo, d] = date.split('-').map(Number);
-    const [h, mi] = time.split(':').map(Number);
-    return new Date(y, mo - 1, d, h, mi);
-  };
 
   function startEdit() {
     const s = (item.start ?? item.due)!;
@@ -105,7 +97,7 @@
       : item.allDay
         ? s
         : new Date(s.getTime() + 3_600_000);
-    f = {
+    editing = {
       title: item.title,
       allDay: item.allDay,
       sd: ymd(s),
@@ -115,39 +107,17 @@
       location: raw?.location ?? '',
       description
     };
-    error = '';
-    editing = true;
   }
 
-  async function save() {
-    if (!f.title.trim()) return void (error = '제목을 입력하세요.');
-    if (!f.sd || (item.kind === 'event' && !f.ed)) return void (error = '날짜를 입력하세요.');
-    const start = item.kind === 'event' && !f.allDay ? at(f.sd, f.st) : at(f.sd);
-    let end: Date | undefined;
-    if (item.kind === 'event') {
-      // 종일은 마지막 날 다음날 자정(끝 제외)으로 저장한다 — 구글과 같은 방식
-      const ed = at(f.ed);
-      end = f.allDay ? new Date(ed.getFullYear(), ed.getMonth(), ed.getDate() + 1) : at(f.ed, f.et);
-      if (end <= start) return void (error = '끝이 시작보다 뒤여야 합니다.');
-    }
-    saving = true;
-    error = '';
-    try {
-      await updateItem(item, {
-        title: f.title.trim(),
-        start,
-        end,
-        allDay: item.kind === 'task' || f.allDay,
-        location: raw && f.location !== (raw.location ?? '') ? f.location : undefined,
-        description: raw && f.description !== description ? f.description : undefined
-      });
-      editing = false;
-      if (raw) raw = await googleGet(item.id).catch(() => raw); // 바뀐 원본으로
-    } catch (e) {
-      error = String(e);
-    } finally {
-      saving = false;
-    }
+  async function save(v: FormValue) {
+    await updateItem(item, {
+      ...v,
+      // 바꾼 것만 보낸다 — 안 바꾼 설명을 다시 보내면 구글 쪽 서식(링크 등)이 날아간다
+      location: raw && v.location !== (raw.location ?? '') ? v.location : undefined,
+      description: raw && v.description !== description ? v.description : undefined
+    });
+    editing = null;
+    if (raw) raw = await googleGet(item.id).catch(() => raw); // 바뀐 원본으로
   }
 </script>
 
@@ -163,41 +133,14 @@
   </header>
 
   {#if editing}
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        save();
-      }}
-    >
-      <label class="full">제목 <input bind:value={f.title} /></label>
-      {#if item.kind === 'event'}
-        <label class="check"><input type="checkbox" bind:checked={f.allDay} /> 종일</label>
-        <div class="pair">
-          <label>시작 <input type="date" bind:value={f.sd} /></label>
-          {#if !f.allDay}<label>&nbsp;<input type="time" bind:value={f.st} /></label>{/if}
-        </div>
-        <div class="pair">
-          <label>끝 <input type="date" bind:value={f.ed} /></label>
-          {#if !f.allDay}<label>&nbsp;<input type="time" bind:value={f.et} /></label>{/if}
-        </div>
-      {:else}
-        <label class="full">날짜 <input type="date" bind:value={f.sd} /></label>
-      {/if}
-      {#if raw}
-        {#if item.kind === 'event'}
-          <label class="full">장소 <input bind:value={f.location} /></label>
-        {/if}
-        <label class="full"
-          >{item.kind === 'task' ? '메모' : '설명'} <textarea rows="4" bind:value={f.description}></textarea></label
-        >
-      {/if}
-      {#if raw?.recurringEventId}<p class="hint">반복 일정은 이 회차만 바뀝니다.</p>{/if}
-      {#if error}<p class="err">{error}</p>{/if}
-      <div class="actions">
-        <button type="button" onclick={() => (editing = false)} disabled={saving}>취소</button>
-        <button type="submit" class="primary" disabled={saving}>{saving ? '저장 중…' : '저장'}</button>
-      </div>
-    </form>
+    <ItemForm
+      kind={item.kind}
+      init={editing}
+      extra={!!raw}
+      note={raw?.recurringEventId ? '반복 일정은 이 회차만 바뀝니다.' : ''}
+      onSubmit={save}
+      onCancel={() => (editing = null)}
+    />
   {:else}
     <div class="head" style:--c={color}>
       <h2 class:done={item.done}>{item.title}</h2>
@@ -308,8 +251,7 @@
     flex: 1;
   }
   button,
-  input,
-  textarea {
+  input {
     font: inherit;
     color: inherit;
     box-sizing: border-box;
@@ -343,16 +285,6 @@
   .icon.danger:hover:not(:disabled) {
     color: var(--danger);
   }
-  .primary {
-    background: var(--accent);
-    border-color: transparent;
-    color: var(--on-accent);
-    font-weight: 600;
-  }
-  .primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent) 88%, CanvasText);
-  }
-
   /* 제목 왼쪽에 일정 색 막대 */
   .head {
     position: relative;
@@ -511,65 +443,16 @@
     }
   }
 
-  form {
-    display: grid;
-    gap: 0.65rem;
-  }
-  form label {
-    display: grid;
-    gap: 0.25rem;
-    font-size: 12px;
-    color: var(--text-2);
-  }
-  form input:not([type='checkbox']),
-  textarea {
-    width: 100%;
-    height: 32px;
-    padding: 0 10px;
-    border: 1px solid var(--stroke);
-    border-bottom-color: var(--stroke-strong);
-    background: var(--control);
-    font-size: 14px;
-    color: CanvasText;
-  }
-  textarea {
-    height: auto;
-    padding: 6px 10px;
-    resize: vertical;
-  }
-  form input:focus,
-  textarea:focus {
-    outline: none;
-    border-bottom: 2px solid var(--accent);
-  }
-  .pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-  }
   label.check {
     display: flex;
     align-items: center;
     gap: 0.4rem;
-    font-size: 14px;
-    color: inherit;
   }
   .check input {
     accent-color: var(--accent);
     width: 16px;
     height: 16px;
     margin: 0;
-  }
-  .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 0.25rem;
-  }
-  .hint {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-2);
   }
   .err {
     margin: 0.5rem 0 0;

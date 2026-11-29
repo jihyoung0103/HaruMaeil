@@ -485,6 +485,8 @@ pub async fn google_add_event(
     start: String,
     end: String,
     all_day: bool,
+    location: Option<String>,
+    description: Option<String>,
 ) -> Result<GoogleEvents, String> {
     let token = access_token().await?;
     let http = http()?;
@@ -495,7 +497,14 @@ pub async fn google_add_event(
             serde_json::json!({ "dateTime": v })
         }
     };
-    let body = serde_json::json!({ "summary": title, "start": time(start), "end": time(end) });
+    let mut body = serde_json::json!({ "summary": title, "start": time(start), "end": time(end) });
+    // 빈 칸은 안 보낸다
+    if let Some(v) = location.filter(|v| !v.is_empty()) {
+        body["location"] = v.into();
+    }
+    if let Some(v) = description.filter(|v| !v.is_empty()) {
+        body["description"] = v.into();
+    }
     // 조회를 먼저 — 만든 뒤에 조회가 실패하면 구글엔 생겼는데 앱은 실패라 다시 눌러 두 개가 된다
     let calendar = primary_calendar(&http, &token).await?;
     let created: GEvent = send_json(with_json(http.post(EVENTS_URL), body), &token).await?;
@@ -722,13 +731,16 @@ fn list_calendar(l: GTaskList) -> RemoteCalendar {
 
 /// 기본 할 일 목록에 넣는다. due는 YYYY-MM-DD (구글은 날짜만 쓴다)
 #[tauri::command]
-pub async fn google_add_task(title: String, due: String) -> Result<GoogleTasks, String> {
+pub async fn google_add_task(title: String, due: String, notes: Option<String>) -> Result<GoogleTasks, String> {
     let token = access_token().await?;
     let http = http()?;
     // 목록 id가 있어야 로컬 id를 동기화 때와 똑같이 만든다
     let list: GTaskList = get_json(&http, &token, &format!("{TASKLISTS_URL}/@default"), &[]).await?;
     let url = format!("https://tasks.googleapis.com/tasks/v1/lists/{}/tasks", enc(&list.id));
-    let body = serde_json::json!({ "title": title, "due": format!("{due}T00:00:00.000Z") });
+    let mut body = serde_json::json!({ "title": title, "due": format!("{due}T00:00:00.000Z") });
+    if let Some(v) = notes.filter(|v| !v.is_empty()) {
+        body["notes"] = v.into();
+    }
     let created: GTask = send_json(with_json(http.post(url), body), &token).await?;
     let task = to_remote_task(&list.id, created).ok_or("구글이 만든 할 일을 돌려주지 않았습니다")?;
     Ok(GoogleTasks {

@@ -18,8 +18,6 @@
     month,
     items = [],
     compact = false,
-    selected = null,
-    focused = null,
     weekStart = 0,
     onDayClick,
     onDayMenu,
@@ -29,9 +27,6 @@
     month: number;
     items?: DayItem[];
     compact?: boolean;
-    selected?: Date | null;
-    /** 일정 목록이 지금 보고 있는 날 — 선택보다 옅게 */
-    focused?: Date | null;
     weekStart?: WeekStart;
     onDayClick?: (date: Date) => void;
     /** 날짜 칸 우클릭 (띠 위에서 눌러도 그 아래 날짜로) */
@@ -61,8 +56,6 @@
   const rows = (lanes: number) =>
     `var(--num-h) ${lanes > 1 ? `repeat(${lanes - 1}, var(--lane-h))` : ''} 1fr`;
 
-  const selectedKey = $derived(selected ? ymd(selected) : null);
-  const focusedKey = $derived(focused ? ymd(focused) : null);
 
   const cells = $derived(monthCells(year, month, weekStart));
   const weeks = $derived(Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7)));
@@ -100,8 +93,6 @@
           style:grid-column={c + 1}
           class:other={!inMonth(date)}
           class:today={key === today.key}
-          class:sel={key === selectedKey}
-          class:focus={key === focusedKey}
           class:sun={date.getDay() === 0 || holidays.has(key)}
           class:onbar={bars[w].some((b) => b.lane === 0 && c >= b.col && c < b.col + b.span)}
           onclick={() => onDayClick?.(date)}
@@ -232,7 +223,13 @@
     outline: none;
   }
 
-  /* 칸 전체에 opacity를 주면 격자선이 비쳐서 오히려 밝아짐 — 내용만 흐리게 */
+  /* 이번 달이 아닌 칸은 바탕을 어둡게 — 칸 전체에 opacity를 주면 격자선이 비쳐서 오히려 밝아져서 섞는다 */
+  .cell.other {
+    background: color-mix(in srgb, #000 22%, var(--cell-bg, Canvas));
+  }
+  .cell.other:hover {
+    background: color-mix(in srgb, CanvasText 8%, color-mix(in srgb, #000 22%, var(--cell-bg, Canvas)));
+  }
   .cell.other .num,
   .bar.other {
     opacity: 0.4;
@@ -262,20 +259,11 @@
     color: var(--on-today, #fff);
     font-weight: 600;
   }
-  /* 선택 테두리는 칸 위에 얹는 층으로. 칸에 직접 그리면 나중에 그려지는 띠가 덮는다 */
+  /* 오늘 테두리는 칸 위에 얹는 층으로. 칸에 직접 그리면 나중에 그려지는 띠가 덮는다 */
   .cell {
     position: relative;
   }
-  .focus::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sel, #39f) 70%, transparent);
-    background: color-mix(in srgb, var(--sel, #39f) 7%, transparent);
-  }
-  .sel::after {
+  .cell.today::after {
     content: '';
     position: absolute;
     inset: 0;

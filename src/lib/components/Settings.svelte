@@ -15,7 +15,20 @@
   // 캘린더 켜고 끄기 목록 — 열 때마다 DB에서 (동기화로 새 캘린더가 생겼을 수 있다)
   let calendars = $state<Calendar[]>([]);
   let calError = $state('');
-  export async function open() {
+
+  // 왼쪽 탭. 닫았다 열면 마지막 탭 그대로 — 계정 오류 줄처럼 특정 탭으로 열 수도 있다
+  const TABS = [
+    { id: 'general', label: '일반', icon: '\uE713' },
+    { id: 'google', label: '구글 계정', icon: '\uE753' },
+    { id: 'calendars', label: '캘린더', icon: '\uE787' },
+    { id: 'widget', label: '위젯', icon: '\uE7F4' },
+    { id: 'about', label: '정보', icon: '\uE946' }
+  ] as const;
+  type Tab = (typeof TABS)[number]['id'];
+  let tab = $state<Tab>('general');
+
+  export async function open(t?: Tab) {
+    if (t) tab = t;
     dlg.showModal();
     calendars = await listCalendars().catch(() => calendars);
   }
@@ -100,113 +113,123 @@
   }}
 >
   <div class="sheet">
-    <div class="dlg-head">
+    <nav aria-label="설정 분류">
       <h2>설정</h2>
-      <button class="icon" onclick={() => dlg.close()} aria-label="닫기">&#xE8BB;</button>
-    </div>
-
-    <section>
-      <h3>표시</h3>
-      <div class="field">
-        주 시작 요일
-        <!-- 둘 중 하나라 펼치는 목록 대신 바로 누르는 토글 -->
-        <div class="seg" role="radiogroup" aria-label="주 시작 요일">
-          {#each [[0, '일요일'], [1, '월요일']] as const as [v, name] (v)}
-            <button
-              role="radio"
-              aria-checked={prefs.weekStart === v}
-              class:on={prefs.weekStart === v}
-              onclick={() => setWeekStart(v as WeekStart)}>{name}</button
-            >
-          {/each}
-        </div>
-      </div>
-    </section>
-
-    <section>
-      <h3>
-        구글 캘린더
-        <span class="state"
-          >{sync.status.connected ? '연결됨' : sync.status.hasClientId ? '연결 안 됨' : '설정 필요'}</span
+      {#each TABS as t (t.id)}
+        <button
+          class="tab"
+          class:on={tab === t.id}
+          aria-current={tab === t.id ? 'page' : undefined}
+          onclick={() => (tab = t.id)}
         >
-      </h3>
-
-      {#if !sync.status.hasClientId}
-        <p class="hint">
-          이 빌드에 구글 자격증명이 없습니다. <code>src-tauri/google-client.json</code>을 넣고
-          다시 빌드하세요.
-        </p>
-      {/if}
-
-      <div class="row">
-        <button onclick={onConnect} disabled={busy || !sync.status.hasClientId}>
-          {sync.status.connected ? '다시 연결' : '연결하기'}
+          <span class="glyph" aria-hidden="true">{t.icon}</span>{t.label}
         </button>
-        <button onclick={onRefresh} disabled={busy || !sync.status.connected}>지금 새로고침</button>
-        <button onclick={onDisconnect} disabled={busy || !sync.status.connected}>연결 해제</button>
+      {/each}
+    </nav>
+
+    <div class="pane">
+      <div class="pane-head">
+        <h3>
+          {TABS.find((t) => t.id === tab)?.label}
+          {#if tab === 'google'}
+            <span class="state"
+              >{sync.status.connected ? '연결됨' : sync.status.hasClientId ? '연결 안 됨' : '설정 필요'}</span
+            >
+          {/if}
+        </h3>
+        <button class="icon" onclick={() => dlg.close()} aria-label="닫기">&#xE8BB;</button>
       </div>
 
-      {#if sync.last}
-        <p class="hint">
-          마지막 동기화: {ago(sync.last.at)} (일정 {sync.last.events}건, 할 일 {sync.last.tasks}건
-          완료)
-        </p>
-      {/if}
-      {#if googleMsg}<p class="hint">{googleMsg}</p>{/if}
-    </section>
-
-    <section>
-      <h3>표시할 캘린더</h3>
-      <ul class="cals">
-        {#each calendars as c (c.id)}
-          <li>
-            <label>
-              <span class="cal-name"
-                ><span class="dot" style:background={c.color}></span>{c.name}{#if calendarKind(c.id)}<span
-                    class="state">{calendarKind(c.id)}</span
-                  >{/if}</span
+      {#if tab === 'general'}
+        <div class="field">
+          주 시작 요일
+          <!-- 둘 중 하나라 펼치는 목록 대신 바로 누르는 토글 -->
+          <div class="seg" role="radiogroup" aria-label="주 시작 요일">
+            {#each [[0, '일요일'], [1, '월요일']] as const as [v, name] (v)}
+              <button
+                role="radio"
+                aria-checked={prefs.weekStart === v}
+                class:on={prefs.weekStart === v}
+                onclick={() => setWeekStart(v as WeekStart)}>{name}</button
               >
-              <input type="checkbox" checked={!c.hidden} onchange={() => toggleCalendar(c)} />
-            </label>
-          </li>
-        {/each}
-      </ul>
-      <p class="hint">끈 캘린더는 달력과 위젯에서 빠집니다. 구글에서 체크를 꺼 둔 캘린더와 공휴일 구독 캘린더는 처음에 꺼져 있습니다.</p>
-      {#if calError}<p class="hint err">{calError}</p>{/if}
-    </section>
+            {/each}
+          </div>
+        </div>
+      {:else if tab === 'google'}
+        {#if !sync.status.hasClientId}
+          <p class="hint">
+            이 빌드에 구글 자격증명이 없습니다. <code>src-tauri/google-client.json</code>을 넣고
+            다시 빌드하세요.
+          </p>
+        {/if}
+        {#if sync.authLost}
+          <p class="hint err">구글 계정 연결이 끊겼습니다. '다시 연결'을 눌러 주세요.</p>
+        {/if}
 
-    <section>
-      <h3>위젯</h3>
-      <label>
-        바탕화면에 표시
-        <!-- 위치 조정 중에 끄면 떼어낸 창이 숨은 채 남는다 -->
-        <input
-          type="checkbox"
-          checked={widgetOn}
-          disabled={editingWidget}
-          onchange={(e) => {
-            e.currentTarget.checked = widgetOn; // 실제 반영은 성공한 뒤 widgetOn이 바꾼다
-            toggleWidget();
-          }}
-        />
-      </label>
-      <div class="row">
-        <button class:editing={editingWidget} onclick={toggleWidgetEdit} disabled={!widgetOn}>
-          {editingWidget ? '위치 저장' : '위치 조정'}
-        </button>
-      </div>
-      <p class="hint">
-        {editingWidget
-          ? '바탕화면의 위젯을 끌어서 옮기고 모서리로 크기를 맞춘 뒤 저장하세요.'
-          : '위젯은 평소 바탕화면 아이콘 뒤에 있어 클릭을 받지 않습니다. 옮기려면 잠깐 떼어냅니다.'}
-      </p>
-      {#if widgetError}<p class="hint err">{widgetError}</p>{/if}
-    </section>
+        <div class="row">
+          <button onclick={onConnect} disabled={busy || !sync.status.hasClientId}>
+            {sync.status.connected ? '다시 연결' : '연결하기'}
+          </button>
+          <button onclick={onRefresh} disabled={busy || !sync.status.connected}>지금 새로고침</button>
+          <button onclick={onDisconnect} disabled={busy || !sync.status.connected}>연결 해제</button>
+        </div>
 
-    <section>
-      <h3>프로그램 정보</h3>
-      <About />
-    </section>
+        {#if sync.last}
+          <p class="hint">
+            마지막 동기화: {ago(sync.last.at)} (일정 {sync.last.events}건, 할 일 {sync.last.tasks}건
+            완료)
+          </p>
+        {/if}
+        {#if googleMsg}<p class="hint">{googleMsg}</p>{/if}
+      {:else if tab === 'calendars'}
+        <ul class="cals">
+          {#each calendars as c (c.id)}
+            <li>
+              <label>
+                <span class="cal-name"
+                  ><span class="dot" style:background={c.color}></span>{c.name}{#if calendarKind(c.id)}<span
+                      class="state">{calendarKind(c.id)}</span
+                    >{/if}</span
+                >
+                <input type="checkbox" checked={!c.hidden} onchange={() => toggleCalendar(c)} />
+              </label>
+            </li>
+          {/each}
+        </ul>
+        <p class="hint">
+          끈 캘린더는 달력과 위젯에서 빠집니다. 구글에서 체크를 꺼 둔 캘린더와 공휴일 구독 캘린더는 처음에
+          꺼져 있습니다.
+        </p>
+        {#if calError}<p class="hint err">{calError}</p>{/if}
+      {:else if tab === 'widget'}
+        <label>
+          바탕화면에 표시
+          <!-- 위치 조정 중에 끄면 떼어낸 창이 숨은 채 남는다 -->
+          <input
+            type="checkbox"
+            checked={widgetOn}
+            disabled={editingWidget}
+            onchange={(e) => {
+              e.currentTarget.checked = widgetOn; // 실제 반영은 성공한 뒤 widgetOn이 바꾼다
+              toggleWidget();
+            }}
+          />
+        </label>
+        <div class="row">
+          <button class:editing={editingWidget} onclick={toggleWidgetEdit} disabled={!widgetOn}>
+            {editingWidget ? '위치 저장' : '위치 조정'}
+          </button>
+        </div>
+        <p class="hint">
+          {editingWidget
+            ? '바탕화면의 위젯을 끌어서 옮기고 모서리로 크기를 맞춘 뒤 저장하세요.'
+            : '위젯은 평소 바탕화면 아이콘 뒤에 있어 클릭을 받지 않습니다. 옮기려면 잠깐 떼어냅니다.'}
+        </p>
+        {#if widgetError}<p class="hint err">{widgetError}</p>{/if}
+      {:else}
+        <About />
+      {/if}
+    </div>
   </div>
 </dialog>
 
@@ -254,7 +277,7 @@
   }
 
   dialog {
-    width: min(28rem, 90vw);
+    width: min(42rem, 92vw);
     padding: 0;
     border: 1px solid var(--stroke);
     border-radius: 8px;
@@ -265,32 +288,73 @@
   dialog::backdrop {
     background: rgba(0, 0, 0, 0.3);
   }
+  /* 왼쪽 탭 | 오른쪽 내용. 높이를 고정해 탭을 바꿔도 창 크기가 튀지 않게 */
   .sheet {
-    padding: 0.9rem 1rem 1.1rem;
+    display: grid;
+    grid-template-columns: 10.5rem 1fr;
+    height: min(30rem, 85vh);
   }
-  .dlg-head {
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0.9rem 0.5rem;
+    background: color-mix(in srgb, CanvasText 4%, transparent);
+    border-right: 1px solid var(--stroke);
+  }
+  nav h2 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin: 0 0.5rem 0.6rem;
+  }
+  .tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 36px;
+    padding: 0 0.75rem;
+    border: 0;
+    background: none;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .tab:hover:not(:disabled),
+  .tab.on {
+    background: var(--subtle-hover);
+  }
+  /* 지금 탭 — 윈도우 11 설정처럼 왼쪽에 강조색 막대 */
+  .tab.on::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .glyph {
+    font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
+    font-size: 16px;
+  }
+  .pane {
+    min-width: 0;
+    overflow: auto;
+    padding: 0.7rem 1rem 1.1rem 1.25rem;
+  }
+  .pane-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 0.4rem;
-  }
-  .dlg-head h2 {
-    font-size: 1.15rem;
-    font-weight: 600;
-    margin: 0;
-  }
-
-  section {
-    padding-top: 0.8rem;
-    margin-top: 0.8rem;
-    border-top: 1px solid var(--stroke);
+    margin: 0 -0.4rem 0.6rem 0;
   }
   h3 {
     display: flex;
     align-items: baseline;
     gap: 0.4rem;
-    font-size: 0.9rem;
-    margin: 0 0 0.5rem;
+    font-size: 1rem;
+    margin: 0;
   }
   .state {
     font-size: 0.78rem;

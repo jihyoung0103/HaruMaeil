@@ -112,23 +112,22 @@ export const isGoogle = (i: DayItem) =>
  * 일정은 기본 캘린더에, 할 일은 기본 할 일 목록에 만들고, 구글이 돌려준 것을 로컬에 넣는다.
  * 구글이 준 id로 저장해야 다음 동기화가 같은 항목으로 알아보고 겹치지 않는다.
  */
-export async function addToGoogle(
-  kind: 'event' | 'task',
-  title: string,
-  when: Date,
-  allDay: boolean
-): Promise<void> {
-  const next = new Date(when.getFullYear(), when.getMonth(), when.getDate() + 1);
+export async function addToGoogle(kind: 'event' | 'task', e: ItemEdit): Promise<void> {
+  const t = (d: Date) => (e.allDay ? ymd(d) : d.toISOString());
   const local =
     kind === 'task'
-      ? tasksToLocal(await invoke<RemoteTasks>('google_add_task', { title, due: ymd(when) }))
+      ? tasksToLocal(
+          await invoke<RemoteTasks>('google_add_task', { title: e.title, due: ymd(e.start), notes: e.description })
+        )
       : eventsToLocal(
           await invoke<RemoteEvents>('google_add_event', {
-            title,
-            allDay,
-            // 구글은 끝이 필수다. 종일은 다음날(끝 제외), 시각 있는 일정은 1시간
-            start: allDay ? ymd(when) : when.toISOString(),
-            end: allDay ? ymd(next) : new Date(when.getTime() + 3_600_000).toISOString()
+            title: e.title,
+            allDay: e.allDay,
+            start: t(e.start),
+            // 구글은 끝이 필수다. 종일이면 마지막 날 다음날(끝 제외)
+            end: t(e.end!),
+            location: e.location,
+            description: e.description
           })
         );
   await saveRemote(local.calendars, local.items);

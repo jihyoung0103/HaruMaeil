@@ -30,7 +30,9 @@ export const sync = $state({
 // google.rs AUTH_LOST와 같은 문구
 const isAuthLost = (e: unknown) => String(e).startsWith('구글 계정 연결이 끊겼습니다');
 
-export const refreshStatus = async () => void (sync.status = await googleStatus());
+export async function refreshStatus() {
+  sync.status = await googleStatus();
+}
 
 function record(n: { events: number; tasks: number } | null) {
   sync.last = n && { at: Date.now(), ...n };
