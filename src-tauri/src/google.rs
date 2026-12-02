@@ -419,8 +419,14 @@ pub struct RemoteCalendar {
     pub readonly: bool,
 }
 
-/// 캘린더 목록 한 줄을 우리 모양으로. 구글에서 체크를 꺼 둔 것과 공휴일 구독 캘린더
-/// ("대한민국의 휴일")는 꺼진 채로 시작한다 — 공휴일은 천문연구원 것과 두 번 뜬다
+/// "대한민국의 휴일" 구독 캘린더 (ko.south_korea#holiday@…, en.south_korea.official#holiday@… 등).
+/// 공휴일은 천문연구원 것을 쓰니 아예 안 받는다 — 구글 것은 명절 전날이 빠지는 해가 있다
+fn is_kr_holiday(id: &str) -> bool {
+    id.contains(".south_korea") && id.ends_with("#holiday@group.v.calendar.google.com")
+}
+
+/// 캘린더 목록 한 줄을 우리 모양으로. 구글에서 체크를 꺼 둔 것과 다른 나라 공휴일 구독 캘린더는
+/// 꺼진 채로 시작한다
 fn to_calendar(entry: GCalendarListEntry) -> RemoteCalendar {
     let hidden = !entry.selected.unwrap_or(true)
         || entry.hidden.unwrap_or(false)
@@ -602,7 +608,7 @@ pub async fn google_events(time_min: String, time_max: String) -> Result<GoogleE
 
     let mut calendars = Vec::new();
     let mut events = Vec::new();
-    for calendar in entries.into_iter().map(to_calendar) {
+    for calendar in entries.into_iter().filter(|e| !is_kr_holiday(&e.id)).map(to_calendar) {
         match calendar_events(&http, &token, &calendar, &time_min, &time_max, &palette).await {
             Ok(list) => {
                 events.extend(list);
@@ -788,7 +794,7 @@ pub async fn google_set_done(id: String, done: bool) -> Result<(), String> {
 
 #[cfg(test)]
 mod calendar_tests {
-    use super::{to_calendar, GCalendarListEntry};
+    use super::{is_kr_holiday, to_calendar, GCalendarListEntry};
 
     fn entry(id: &str, selected: Option<bool>, hidden: Option<bool>) -> GCalendarListEntry {
         GCalendarListEntry {
@@ -821,9 +827,13 @@ mod calendar_tests {
         assert!(to_calendar(entry("x@group.calendar.google.com", Some(false), None)).hidden, "구글에서 체크 끈 것");
         assert!(to_calendar(entry("y@group.calendar.google.com", Some(true), Some(true))).hidden, "목록에서 숨긴 것");
         assert!(
-            to_calendar(entry("ko.south_korea#holiday@group.v.calendar.google.com", Some(true), None)).hidden,
-            "공휴일 구독은 천문연구원 것과 겹쳐서 끔"
+            to_calendar(entry("ko.japanese#holiday@group.v.calendar.google.com", Some(true), None)).hidden,
+            "다른 나라 공휴일 구독은 꺼진 채로"
         );
+        assert!(is_kr_holiday("ko.south_korea#holiday@group.v.calendar.google.com"));
+        assert!(is_kr_holiday("en.south_korea.official#holiday@group.v.calendar.google.com"));
+        assert!(!is_kr_holiday("ko.japanese#holiday@group.v.calendar.google.com"), "다른 나라는 받는다");
+        assert!(!is_kr_holiday("me.south_korea@gmail.com"), "개인 캘린더는 받는다");
         assert_eq!(to_calendar(entry("me@gmail.com", None, None)).id, "gcal:me@gmail.com");
     }
 }

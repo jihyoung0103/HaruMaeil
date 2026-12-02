@@ -152,6 +152,11 @@ export async function listOverdue(before: Date): Promise<DayItem[]> {
   return rows.map(toItem);
 }
 
+/** 예전 버전이 받아 둔 구글 "대한민국의 휴일"을 지운다 (항목은 외래 키로 같이). 이제는 안 받는다 — google.rs is_kr_holiday */
+export async function dropGoogleKrHolidays(): Promise<void> {
+  await (await db()).execute("DELETE FROM calendars WHERE id LIKE 'gcal:%.south_korea%#holiday@%'");
+}
+
 /** 원격에 막 만든 항목을 넣는다. 한 번도 동기화 안 했으면 캘린더 행이 없으니 같이 넣는다 */
 export async function saveRemote(calendars: Calendar[], items: DayItem[]): Promise<void> {
   const conn = await db();

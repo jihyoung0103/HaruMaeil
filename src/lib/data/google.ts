@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ymd, parseWhen, DEFAULT_COLOR, type Calendar, type DayItem } from '$lib/calendar';
-import { replaceCalendars, replaceOverdue, saveRemote, saveItem } from './db';
+import { dropGoogleKrHolidays, replaceCalendars, replaceOverdue, saveRemote, saveItem } from './db';
 
 export interface GoogleStatus {
   hasClientId: boolean;
@@ -12,7 +12,7 @@ interface RemoteCalendar {
   name: string;
   /** 할 일 목록은 구글이 색을 안 준다 */
   color: string | null;
-  /** 처음 받을 때 꺼둘지 (구글에서 체크를 꺼 둔 캘린더, 공휴일 구독 캘린더) */
+  /** 처음 받을 때 꺼둘지 (구글에서 체크를 꺼 둔 캘린더, 다른 나라 공휴일 구독 캘린더) */
   hidden: boolean;
   /** 고칠 권한이 없는 캘린더 (구독·생일) */
   readonly: boolean;
@@ -100,6 +100,7 @@ export async function syncGoogle(from: Date, to: Date): Promise<{ events: number
 
   const e = eventsToLocal(cal);
   const t = tasksToLocal(tasks);
+  await dropGoogleKrHolidays(); // 화면은 바로 아래에서 다시 읽는다
   await replaceCalendars([...e.calendars, ...t.calendars], from, to, [...e.items, ...t.items]);
 
   // 밀린 할 일은 구간과 상관없이 — 몇 달 전 마감도 "오늘"에 보이게
