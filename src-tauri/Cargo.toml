@@ -39,3 +39,7 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# 라이브러리의 디버그 정보는 빼서 target 용량을 줄인다 (우리 코드 것은 남는다)
+[profile.dev.package."*"]
+debug = false
