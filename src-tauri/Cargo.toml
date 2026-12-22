@@ -1,6 +1,6 @@
 [package]
 name = "harumaeil"
-version = "1.0.0"
+version = "1.0.1"
 description = "하루매일 — 바탕화면 달력 위젯"
 authors = ["조지형"]
 edition = "2021"
