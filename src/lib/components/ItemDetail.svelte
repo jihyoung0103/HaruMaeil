@@ -245,7 +245,8 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    margin: 0 -0.6rem 0.5rem;
+    /* ← 화살표 글자가 아래 색 막대·아이콘과 같은 왼쪽 선에 오게 */
+    margin: 0 -0.5rem 0.5rem;
   }
   .spacer {
     flex: 1;
@@ -330,7 +331,6 @@
     font-size: 15px;
     line-height: 1.45;
     color: var(--text-2);
-    text-align: center;
   }
   dd {
     margin: 0;

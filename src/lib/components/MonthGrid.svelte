@@ -172,7 +172,7 @@
     /* 숫자 줄에도 막대가 앉으니 막대 한 줄보다는 높게 */
     --num-h: max(calc(var(--num-size) * 1.3 + 0.2rem), var(--lane-h));
     /* 숫자 줄 막대가 비켜 앉을 숫자 폭 (칸 여백 + 두 자리 숫자 + 틈) */
-    --num-w: calc(0.2rem + var(--num-size) * 1.3 + 0.15rem);
+    --num-w: calc(0.2rem + var(--num-size) * 1.3 + 0.3rem);
   }
   .compact {
     --cell-min: 1.9rem;
@@ -258,6 +258,10 @@
     background: var(--today, #d33);
     color: var(--on-today, #fff);
     font-weight: 600;
+    /* 두 자리면 원에 꽉 낀다. 그림자로 원만 조금 키우고(줄 높이·띠 위치는 그대로) 글자 사이를 좁힌다.
+       더 키우면 칸 왼쪽 선택 테두리에 닿는다 */
+    box-shadow: 0 0 0 0.07em var(--today, #d33);
+    letter-spacing: -0.03em;
   }
   /* 오늘 테두리는 칸 위에 얹는 층으로. 칸에 직접 그리면 나중에 그려지는 띠가 덮는다 */
   .cell {
@@ -286,7 +290,8 @@
     margin: 0 0 1px;
     /* 왼쪽(숫자 앞 여백)과 오른쪽(시각 뒤 여백)이 같아 보이게 */
     --pr: 0.5rem;
-    --pl: var(--pr);
+    /* 숫자 줄이 아닌 띠도 숫자 폭만큼 비워서 같은 날 띠들의 제목이 한 줄로 서게 */
+    --pl: var(--num-w);
     padding: 0 var(--pr) 0 var(--pl);
     /* 줄 높이만으론 글자가 위로 붙는다 — 격자 줄이 늘어나면 막대도 늘어나서. 늘어난 높이 안에서 가운데로 */
     display: flex;
@@ -312,7 +317,6 @@
   }
   /* 숫자 줄 띠는 칸 왼쪽 끝부터 깔고 날짜 숫자를 품는다. 글자는 숫자 뒤에서 시작 */
   .bar.first {
-    --pl: var(--num-w);
     line-height: calc(var(--num-h) - 1px);
   }
   /* [제목 … 시각]. 여러 날 막대는 첫 칸 폭 안에만 — 숫자 줄에선 다음 칸 숫자와 겹치고,

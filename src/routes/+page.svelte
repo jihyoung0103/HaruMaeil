@@ -18,6 +18,7 @@
   import { update, hasUpdate, checkUpdate } from '$lib/state/update.svelte';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { addToGoogle, isGoogle, googleDelete, googleSetDone } from '$lib/data/google';
+  import logo from '../../src-tauri/icons/128x128.png';
 
   const now = new Date();
   let year = $state(now.getFullYear());
@@ -187,6 +188,55 @@
     remember('harumaeil.agendaOpen', agendaOpen);
   }
 
+  // 폭도 같은 이유로 localStorage. 창이 좁으면 CSS가 창 절반까지로 다시 줄인다
+  const AGENDA_W = 'harumaeil.agendaW';
+  const AGENDA_MIN = 256;
+  const AGENDA_MAX = 640;
+  const clampW = (w: number) => Math.round(Math.min(AGENDA_MAX, Math.max(AGENDA_MIN, w)));
+  let agendaW = $state(
+    clampW(
+      (() => {
+        try {
+          return Number(localStorage.getItem(AGENDA_W)) || 320;
+        } catch {
+          return 320;
+        }
+      })()
+    )
+  );
+  let resizing = $state(false);
+  function saveW() {
+    try {
+      localStorage.setItem(AGENDA_W, String(agendaW));
+    } catch {
+      // 저장 못 해도 이번 실행에서는 유지된다
+    }
+  }
+  function startResize(e: PointerEvent) {
+    e.preventDefault(); // 끄는 동안 글자가 선택되지 않게
+    const el = e.currentTarget as HTMLElement;
+    const right = el.parentElement!.getBoundingClientRect().right;
+    el.setPointerCapture(e.pointerId);
+    resizing = true;
+    const move = (ev: PointerEvent) => (agendaW = clampW(right - ev.clientX));
+    const end = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('lostpointercapture', end);
+      resizing = false;
+      saveW();
+    };
+    el.addEventListener('pointermove', move);
+    // 놓기·취소 모두 캡처가 풀리면서 온다
+    el.addEventListener('lostpointercapture', end);
+  }
+  function resizeKey(e: KeyboardEvent) {
+    const d = e.key === 'ArrowLeft' ? 16 : e.key === 'ArrowRight' ? -16 : 0;
+    if (!d) return;
+    e.preventDefault();
+    agendaW = clampW(agendaW + d);
+    saveW();
+  }
+
   // ---- 일정 상세 (오른쪽 사이드바를 덮는다) ----
   // id로 들고 있다가 원본에서 찾는다: 동기화로 객체가 바뀌어도 최신 내용, 지워지면 저절로 닫힘
   let detailId = $state<string | null>(null);
@@ -196,7 +246,6 @@
     detailId = i.id;
     if (!agendaOpen) toggleAgenda();
   }
-
   // ---- 설정 팝업 ----
   let settings: ReturnType<typeof Settings>;
 
@@ -258,23 +307,29 @@
 <main class:syncing={sync.running}>
   <!-- 헤더가 타이틀 바를 겸한다: 빈 곳을 잡고 창 이동, 더블클릭으로 최대화.
        Tauri는 속성이 붙은 요소 자체를 잡았을 때만 끌기 때문에 제목에도 따로 붙인다 -->
+  <!-- [로고 이름] [제목] [버튼들] — 양옆 칸을 같은 폭으로 둬서 제목이 창 한가운데 온다 -->
   <header data-tauri-drag-region>
-    <button class="icon" onclick={() => moveMonth(-1)} aria-label="이전 달">&#xE76B;</button>
+    <div class="brand" data-tauri-drag-region><img src={logo} alt="" />HaruMaeil</div>
     <h1 data-tauri-drag-region>{year}년 {month}월</h1>
-    <button class="icon" onclick={() => moveMonth(1)} aria-label="다음 달">&#xE76C;</button>
-    <button class="today" onclick={goToday}>오늘</button>
-    <button class="icon" onclick={() => settings.open()} aria-label="설정" title="설정">&#xE713;</button>
-    <button class="icon" onclick={toggleAgenda} aria-label="일정 목록" aria-expanded={agendaOpen}
-      >&#xE90D;</button
-    >
-
-    <!-- 아이콘은 윈도우가 자기 창 버튼에 쓰는 글꼴 그대로 (Win11 Segoe Fluent Icons, Win10 Segoe MDL2 Assets) -->
-    <div class="caption">
-      <button onclick={() => appWindow.minimize()} aria-label="최소화">&#xE921;</button>
-      <button onclick={() => appWindow.toggleMaximize()} aria-label={maximized ? '이전 크기로' : '최대화'}
-        >{maximized ? '\uE923' : '\uE922'}</button
+    <div class="tools" data-tauri-drag-region>
+      <div class="nav" data-tauri-drag-region>
+        <button class="icon" onclick={() => moveMonth(-1)} aria-label="이전 달" title="이전 달">&#xE70E;</button>
+        <button class="today" onclick={goToday}>오늘</button>
+        <button class="icon" onclick={() => moveMonth(1)} aria-label="다음 달" title="다음 달">&#xE70D;</button>
+      </div>
+      <button class="icon" onclick={() => settings.open()} aria-label="설정" title="설정">&#xE713;</button>
+      <button class="icon" onclick={toggleAgenda} aria-label="일정 목록" aria-expanded={agendaOpen}
+        >&#xE90D;</button
       >
-      <button class="close" onclick={() => appWindow.close()} aria-label="닫기">&#xE8BB;</button>
+
+      <!-- 아이콘은 윈도우가 자기 창 버튼에 쓰는 글꼴 그대로 (Win11 Segoe Fluent Icons, Win10 Segoe MDL2 Assets) -->
+      <div class="caption">
+        <button onclick={() => appWindow.minimize()} aria-label="최소화">&#xE921;</button>
+        <button onclick={() => appWindow.toggleMaximize()} aria-label={maximized ? '이전 크기로' : '최대화'}
+          >{maximized ? '\uE923' : '\uE922'}</button
+        >
+        <button class="close" onclick={() => appWindow.close()} aria-label="닫기">&#xE8BB;</button>
+      </div>
     </div>
   </header>
 
@@ -305,7 +360,28 @@
       />
     </div>
     <!-- 보고 있는 달의 일정 목록. 닫히는 방식은 왼쪽 사이드바와 같다 -->
-    <aside class="panel-wrap" class:open={agendaOpen} aria-label="일정 목록">
+    <aside
+      class="panel-wrap"
+      class:open={agendaOpen}
+      class:resizing
+      style:--agenda-w="{agendaW}px"
+      aria-label="일정 목록"
+    >
+      <!-- 왼쪽 가장자리를 끌어서 폭 조절. 키보드는 ←→.
+           값이 있는 separator는 ARIA "창 분할" 패턴이라 포커스·키 입력을 받는 게 맞다 (svelte 검사는 정적 구분선으로 봄) -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div
+        class="resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="일정 목록 폭"
+        aria-valuemin={AGENDA_MIN}
+        aria-valuemax={AGENDA_MAX}
+        aria-valuenow={agendaW}
+        tabindex="0"
+        onpointerdown={startResize}
+        onkeydown={resizeKey}
+      ></div>
       <!-- 상세를 열어도 목록은 그대로 두고 가리기만 한다 — 돌아왔을 때 스크롤 자리가 남게 -->
       <div class="layer" class:hidden={!!detailItem || !!creating}>
         {#if loaded}
@@ -467,10 +543,30 @@
     visibility: hidden;
   }
   .panel-wrap.open {
-    width: 20rem;
+    width: min(var(--agenda-w), 50vw);
     margin-left: 0;
     visibility: visible;
     border-color: var(--stroke);
+  }
+  /* 끄는 동안엔 폭 애니메이션을 끈다 — 켜두면 손을 늦게 따라온다 */
+  .panel-wrap.resizing {
+    transition: none;
+  }
+  .resize {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 6px;
+    z-index: 3;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .resize:hover,
+  .resize:focus-visible,
+  .resizing .resize {
+    box-shadow: inset 2px 0 var(--accent);
   }
   /* 동기화 중 — 띠·목록 줄 위로 옅은 빛이 왼쪽에서 오른쪽으로 지나간다 */
   main.syncing :global(.bar),
@@ -507,13 +603,42 @@
   }
 
   header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    /* 윈도우 11 앱 제목줄 높이. 아래 여백을 따로 두지 않아야 창 위끝~달력 사이 정가운데에 선다 */
+    height: 3rem;
+    /* 창 맨 위·양옆 끝까지 붙여서 창 버튼이 모서리에, 제목이 창 한가운데 오게 */
+    margin: -0.75rem -0.75rem 0;
+    flex-shrink: 0;
+  }
+  /* 로고·이름 — 왼쪽 끝을 달력 테두리에 맞춘다 */
+  .brand {
     display: flex;
     align-items: center;
+    align-self: stretch;
+    gap: 0.5rem;
+    padding-left: 0.75rem;
+    font-weight: 600;
+  }
+  .brand img {
+    width: 20px;
+    height: 20px;
+    pointer-events: none; /* 그림을 잡아도 창이 끌리게 */
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    justify-content: flex-end;
     gap: 0.4rem;
-    height: 2.75rem;
-    /* 창 맨 위·오른쪽 끝까지 붙여서 창 버튼이 모서리에 오게 */
-    margin: -0.75rem -0.75rem 0.5rem 0;
-    flex-shrink: 0;
+  }
+  /* [˄ 오늘 ˅] 한 묶음. 설정 버튼과는 조금 띄운다 */
+  .nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-right: 0.5rem;
   }
 
   .caption {
@@ -542,11 +667,9 @@
   h1 {
     font-size: 1.25rem;
     font-weight: 600;
-    margin: 0 0.4rem;
+    /* 왼쪽 끝을 달력 테두리에 맞춘다 (윈도우 11 달력처럼 [제목 < >]) */
+    margin: 0;
     font-variant-numeric: tabular-nums;
-    /* 달마다 글자 폭이 달라(9월·12월) 옆 화살표가 움직이지 않게 가장 긴 폭으로 고정하고 가운데 */
-    min-width: 6.4em;
-    text-align: center;
   }
 
   /* Fluent 표준 컨트롤: 옅은 면 + 아래쪽이 조금 진한 테두리 */
@@ -570,9 +693,6 @@
   button:disabled {
     opacity: 0.4;
     cursor: default;
-  }
-  .today {
-    margin-left: auto;
   }
   /* 아이콘만 있는 버튼(달 이동, 톱니, 닫기) — 평소엔 면 없이, 올리면 옅게 */
   .icon {
