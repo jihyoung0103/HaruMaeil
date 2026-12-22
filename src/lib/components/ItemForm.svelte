@@ -148,7 +148,7 @@
 <style>
   form {
     display: grid;
-    gap: 0.65rem;
+    gap: 0.75rem;
   }
   form label {
     display: grid;
@@ -223,7 +223,7 @@
   label.check {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.5rem;
     font-size: 14px;
     color: inherit;
   }

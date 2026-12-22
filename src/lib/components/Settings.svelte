@@ -334,14 +334,14 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 0.9rem 0.5rem;
+    padding: 1rem 0.5rem;
     background: color-mix(in srgb, CanvasText 4%, transparent);
     border-right: 1px solid var(--stroke);
   }
   nav h2 {
     font-size: 1.15rem;
     font-weight: 600;
-    margin: 0 0.5rem 0.6rem;
+    margin: 0 0.5rem 0.5rem;
   }
   .tab {
     position: relative;
@@ -377,18 +377,18 @@
   .pane {
     min-width: 0;
     overflow: auto;
-    padding: 0.7rem 1rem 1.1rem 1.25rem;
+    padding: 0.75rem 1rem 1rem 1.25rem;
   }
   .pane-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin: 0 -0.4rem 0.6rem 0;
+    margin: 0 -0.5rem 0.5rem 0;
   }
   h3 {
     display: flex;
     align-items: baseline;
-    gap: 0.4rem;
+    gap: 0.5rem;
     font-size: 1rem;
     margin: 0;
   }
@@ -402,17 +402,17 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.6rem;
+    gap: 0.5rem;
   }
   .gap {
-    margin-top: 0.9rem;
+    margin-top: 1rem;
   }
   label + .row {
     margin-top: 0.5rem;
   }
   .row {
     display: flex;
-    gap: 0.4rem;
+    gap: 0.5rem;
     flex-wrap: wrap;
   }
   .editing {
@@ -449,7 +449,7 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 0.35rem;
+    gap: 0.25rem;
   }
   .cal-name {
     display: flex;
@@ -465,7 +465,7 @@
   }
 
   .hint {
-    margin: 0.4rem 0 0;
+    margin: 0.5rem 0 0;
     color: var(--text-2);
     font-size: 12px;
     line-height: 1.5;

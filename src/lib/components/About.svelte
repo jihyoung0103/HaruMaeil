@@ -107,7 +107,7 @@
   dl {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 0.45rem 1rem;
+    gap: 0.5rem 1rem;
     margin: 0;
     font-size: 13px;
   }
@@ -128,7 +128,7 @@
   .who {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.5rem;
   }
   .gh {
     display: inline-flex;
@@ -155,7 +155,7 @@
   pre {
     max-height: 12rem;
     overflow: auto;
-    margin: 0.35rem 0 0;
+    margin: 0.25rem 0 0;
     padding: 0.5rem;
     font-size: 11px;
     white-space: pre-wrap;

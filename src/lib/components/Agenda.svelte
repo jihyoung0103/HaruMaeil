@@ -224,8 +224,8 @@
     position: relative;
     display: flex;
     align-items: flex-start;
-    gap: 0.6rem;
-    padding: 0.4rem 0;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
     /* 바로가기로 스크롤할 때 달 머리글에 가리지 않게 */
     scroll-margin-top: 3.2rem;
   }
@@ -234,8 +234,8 @@
   }
   /* 오늘 — 왼쪽 강조색 선 + 옅은 면. 목록 양옆 여백까지 칠한다 */
   .now {
-    margin: 0.2rem -0.75rem;
-    padding: 0.6rem 0.75rem;
+    margin: 0.25rem -0.75rem;
+    padding: 0.5rem 0.75rem;
     background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
   .now::before {
@@ -253,7 +253,7 @@
   .date {
     flex-shrink: 0;
     width: 2.9rem;
-    padding: 0.3rem 0;
+    padding: 0.25rem 0;
     border: 0;
     background: none;
     color: inherit;
@@ -262,7 +262,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.1rem;
+    gap: 2px;
     line-height: 1;
     border-radius: 6px;
   }
@@ -303,16 +303,16 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 6px;
+    gap: 0.5rem;
   }
 
   /* 일정 카드 — 일정 색을 옅게 깔고 왼쪽에 진한 막대 */
   .ev {
     position: relative;
     display: grid;
-    gap: 0.15rem;
+    gap: 2px;
     width: 100%;
-    padding: 0.5rem 0.7rem 0.5rem 1rem;
+    padding: 0.5rem 0.75rem 0.5rem 1rem;
     border: 0;
     border-radius: 8px;
     background: color-mix(in srgb, var(--c) 15%, transparent);
@@ -361,7 +361,7 @@
     opacity: 0.55;
   }
   .none {
-    padding: 0.55rem 0.2rem;
+    padding: 0.5rem 0.25rem;
     font-size: 14px;
     opacity: 0.5;
   }

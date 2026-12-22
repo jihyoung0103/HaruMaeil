@@ -81,7 +81,7 @@
   .day-panel {
     height: 100%;
     box-sizing: border-box;
-    padding: 0.6rem 0.7rem;
+    padding: 0.5rem 0.75rem;
     overflow: auto;
     background: var(--panel-bg, transparent);
     border-radius: 8px;
@@ -92,7 +92,7 @@
   header {
     display: flex;
     align-items: baseline;
-    gap: 0.4rem;
+    gap: 0.5rem;
     margin-bottom: 0.5rem;
   }
   .num {
@@ -122,9 +122,9 @@
   .row {
     display: flex;
     align-items: baseline;
-    gap: 0.4rem;
-    padding: 0.1rem 0 0.1rem 0.45rem;
-    margin-bottom: 0.2rem;
+    gap: 0.5rem;
+    padding: 2px 0 2px 0.5rem;
+    margin-bottom: 0.25rem;
     border-left: 3px solid var(--c);
   }
 
@@ -158,7 +158,7 @@
   hr {
     border: 0;
     border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-    margin: 0.6rem 0;
+    margin: 0.5rem 0;
   }
 
   .empty {

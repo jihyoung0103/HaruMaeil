@@ -631,7 +631,7 @@
     align-items: center;
     align-self: stretch;
     justify-content: flex-end;
-    gap: 0.4rem;
+    gap: 0.5rem;
   }
   /* [˄ 오늘 ˅] 한 묶음. 설정 버튼과는 조금 띄운다 */
   .nav {
@@ -644,7 +644,7 @@
   .caption {
     display: flex;
     align-self: stretch;
-    margin-left: 0.4rem;
+    margin-left: 0.5rem;
   }
   .caption button {
     width: 46px;
@@ -711,14 +711,14 @@
   .new {
     overflow: auto;
     box-sizing: border-box;
-    padding: 0.4rem 1rem 1rem;
+    padding: 0.5rem 1rem 1rem;
     font-size: 14px;
   }
   .new-head {
     display: flex;
     align-items: center;
     gap: 0.25rem;
-    margin: 0 -0.6rem 0.75rem;
+    margin: 0 -0.5rem 0.75rem;
   }
   .new h2 {
     margin: 0;

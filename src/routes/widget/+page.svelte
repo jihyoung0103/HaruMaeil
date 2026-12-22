@@ -89,7 +89,7 @@
 
   h1 {
     font-size: 0.9rem;
-    margin: 0 0 0.35rem;
+    margin: 0 0 0.25rem;
     text-align: center;
   }
 </style>

@@ -238,7 +238,7 @@
     height: 100%;
     overflow: auto;
     box-sizing: border-box;
-    padding: 0.4rem 1rem 1rem;
+    padding: 0.5rem 1rem 1rem;
     font-size: 14px;
   }
   header {
@@ -289,7 +289,7 @@
   /* 제목 왼쪽에 일정 색 막대 */
   .head {
     position: relative;
-    padding-left: 0.9rem;
+    padding-left: 1rem;
     margin-bottom: 1rem;
   }
   .head::before {
@@ -314,7 +314,7 @@
     opacity: 0.6;
   }
   .source {
-    margin: 0.2rem 0 0;
+    margin: 0.25rem 0 0;
     font-size: 13px;
     color: var(--text-2);
   }
@@ -323,7 +323,7 @@
   dl {
     display: grid;
     grid-template-columns: 1.5rem 1fr;
-    gap: 0.85rem 0.6rem;
+    gap: 0.75rem 0.5rem;
     margin: 0;
   }
   dt {
@@ -361,7 +361,7 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 0.3rem;
+    gap: 0.25rem;
   }
   .people li {
     display: flex;
@@ -402,14 +402,14 @@
     vertical-align: -1px;
   }
   footer p {
-    margin: 0.3rem 0 0;
+    margin: 0.25rem 0 0;
   }
 
   .skeleton {
     display: grid;
-    gap: 0.6rem;
-    margin-top: 0.85rem;
-    padding-left: 2.1rem;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    padding-left: 2rem;
   }
   .skeleton span {
     height: 0.8rem;
@@ -446,7 +446,7 @@
   label.check {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.5rem;
   }
   .check input {
     accent-color: var(--accent);
