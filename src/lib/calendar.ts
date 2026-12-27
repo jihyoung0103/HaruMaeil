@@ -218,18 +218,26 @@ export function whenText(i: DayItem): string {
     : `${dayLabel(s)} ${hhmm(s)} – ${dayLabel(i.end)} ${hhmm(i.end)}`;
 }
 
-/** 목록에서 그날 줄에 붙는 시간 — 여러 날 일정은 그날 몫만 ("~ 15:00", "18:00 –") */
+/**
+ * 오른쪽 목록에서 제목 아래 붙는 시간. 여러 날 일정은 시작일에 기간을 한 번에 쓰고
+ * ("3월 22일 – 25일 · 4일간"), 진행 중인 날엔 며칠째인지 쓴다 ("3일째 · 25일까지")
+ */
 export function dayTimeText(i: DayItem, day: Date): string {
   if (i.kind === 'task') return i.allDay ? '할 일' : `${hhmm(i.due!)} 마감`;
-  if (i.allDay) return '종일';
   const [a, b] = itemDays(i)!;
-  const first = a.getTime() === day.getTime();
-  const last = b.getTime() === day.getTime();
-  if (!i.end) return hhmm(i.start!);
-  if (first && last) return `${hhmm(i.start!)} – ${hhmm(i.end)}`;
-  if (first) return `${hhmm(i.start!)} –`;
-  if (last) return `~ ${hhmm(i.end)}`;
-  return '종일';
+  const total = dayDiff(a, b) + 1;
+  if (total === 1) return i.allDay ? '종일' : i.end ? `${hhmm(i.start!)} – ${hhmm(i.end)}` : hhmm(i.start!);
+
+  const md = (d: Date) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  // 같은 달이면 월은 뺀다
+  const until = (from: Date) => (b.getMonth() === from.getMonth() ? `${b.getDate()}일` : md(b));
+  const nth = dayDiff(a, day) + 1;
+  if (nth === 1)
+    return i.allDay
+      ? `${md(a)} – ${until(a)} · ${total}일간`
+      : `${hhmm(i.start!)} – ${md(i.end!)} ${hhmm(i.end!)}`;
+  if (nth === total) return i.allDay ? `${total}일째 · 마지막 날` : `~ ${hhmm(i.end!)}`;
+  return `${nth}일째 · ${until(day)}까지`;
 }
 
 /** 천문연구원 이름은 해마다 표기가 달라서 하나로 맞춘다. 선거는 회차가 붙어 와도 걸리게 통째로 바꾼다 */

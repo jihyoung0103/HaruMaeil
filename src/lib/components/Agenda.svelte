@@ -3,6 +3,8 @@
   import {
     dayGroups,
     dayTimeText,
+    itemDays,
+    coversDay,
     daysLate,
     ymd,
     DEFAULT_COLOR,
@@ -56,12 +58,14 @@
         const g = dayGroups(items, day);
         // 시각 있는 할 일은 tasks와 timed 양쪽에 같은 객체로 들어 있다 — 목록에선 한 번만
         const isToday = ymd(day) === today.key;
+        // 여러 날 일정은 시작일에 한 번만. 진행 중이면 오늘에도 (시작일은 지나가서 안 보인다)
+        const once = (i: DayItem) => isToday || itemDays(i)![0].getTime() === day.getTime();
         const rows = [
           ...(isToday ? overdue : []),
           ...g.holidays,
-          ...g.allDay,
+          ...g.allDay.filter(once),
           ...g.tasks.filter((t) => t.allDay),
-          ...g.timed
+          ...g.timed.filter(once)
         ];
         // 오늘은 비어 있어도 자리를 둔다 — 목록에서 지금이 어디인지 보이게
         if (rows.length || isToday) days.push({ day, rows });
@@ -128,12 +132,17 @@
   $effect(() => {
     const t = pending;
     if (!t || t < from || t > to || !height) return;
-    void months; // 목록이 다시 그려진 뒤에
+    // 그날 → 없으면 그날에 걸친 여러 날 일정이 있는 앞쪽 날 → 그 뒤 첫 날.
+    // 그 달 안에서만 찾는다 — 앞 달로 가면 달력도 앞 달로 되돌아간다
+    const days = months.find((m) => m.y === t.getFullYear() && m.m === t.getMonth() + 1)?.days ?? [];
+    const hit =
+      days.find((d) => d.day.getTime() === t.getTime()) ??
+      days.findLast((d) => d.day < t && d.rows.some((i) => coversDay(i, t))) ??
+      days.find((d) => d.day > t);
     tick().then(() => {
+      // 목록이 다시 그려진 뒤에
       const mon = box.querySelector<HTMLElement>(`.mon[data-y="${t.getFullYear()}"][data-m="${t.getMonth() + 1}"]`);
-      const sec = [...(mon?.querySelectorAll<HTMLElement>('section') ?? [])].find(
-        (s) => +s.dataset.t! >= t.getTime()
-      );
+      const sec = hit && mon?.querySelector<HTMLElement>(`section[data-t="${hit.day.getTime()}"]`);
       (sec ?? mon)?.scrollIntoView({ block: 'start' }); // 부드럽게 넘기면 지나가는 달마다 달력이 바뀐다
       // 스크롤 이벤트는 다음 프레임에 온다 — 그 뒤부터 맨 위 감지를 다시 켜고 지금 자리를 한 번 알린다
       requestAnimationFrame(() => {
