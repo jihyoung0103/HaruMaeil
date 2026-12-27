@@ -14,4 +14,11 @@
   :global(:root) {
     font-family: 'Pretendard Variable', Pretendard, 'Malgun Gothic', system-ui, sans-serif;
   }
+  /* 웹페이지처럼 글자가 긁히지 않게. 입력칸과 복사할 만한 글(일정 상세, 오류·안내 문구)만 남긴다 */
+  :global(body) {
+    user-select: none;
+  }
+  :global(:is(input, textarea, p.err, p.hint, .detail h2, .detail dd)) {
+    user-select: text;
+  }
 </style>
