@@ -347,9 +347,9 @@
     font-size: 15px;
     font-weight: 600;
     line-height: 1.3;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* 길면 여러 줄로. 띄어쓰기에서 바꾸고, 한 단어가 칸보다 길 때만 중간에서 끊는다 */
+    word-break: keep-all;
+    overflow-wrap: anywhere;
   }
   .meta {
     font-size: 12.5px;
