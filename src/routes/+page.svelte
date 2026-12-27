@@ -134,19 +134,14 @@
   // 헤더로 달을 옮기면 일정 목록도 그리로 스크롤. 처음엔 오늘
   let jump = $state<{ to: Date }>({ to: new Date(now.getFullYear(), now.getMonth(), now.getDate()) });
 
-  function moveMonth(delta: number) {
-    const d = new Date(year, month - 1 + delta, 1);
+  /** 달력은 그 달로, 일정 목록은 그날로 */
+  function goTo(d: Date) {
     year = d.getFullYear();
     month = d.getMonth() + 1;
-    jump = { to: d };
+    jump = { to: new Date(year, month - 1, d.getDate()) };
   }
-
-  function goToday() {
-    const d = new Date();
-    year = d.getFullYear();
-    month = d.getMonth() + 1;
-    jump = { to: new Date(d.getFullYear(), d.getMonth(), d.getDate()) };
-  }
+  const moveMonth = (delta: number) => goTo(new Date(year, month - 1 + delta, 1));
+  const goToday = () => goTo(new Date());
 
   // ---- 달력 위에서 휠 한 칸 = 한 달 ----
   // 터치패드는 작은 값이 연달아 오니 모아서 한 칸만큼 차면 넘긴다 (Agenda의 휠과 같은 기준)
@@ -265,6 +260,11 @@
     creating = null;
     detailId = i.id;
     if (!agendaOpen) toggleAgenda();
+  }
+  // 목록에서 누르면 상세를 열면서 달력도 그날이 있는 달로
+  function openFromAgenda(i: DayItem, day: Date) {
+    openItem(i);
+    goTo(day);
   }
   // ---- 설정 팝업 ----
   let settings: ReturnType<typeof Settings>;
@@ -413,7 +413,7 @@
             {jump}
             onDayClick={selectDay}
             onDayMenu={dayMenu}
-            onItemClick={openItem}
+            onItemClick={openFromAgenda}
             onFocus={followAgenda}
           />
         {/if}

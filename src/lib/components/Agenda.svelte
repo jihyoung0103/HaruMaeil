@@ -36,7 +36,8 @@
     jump?: { to: Date } | null;
     onDayClick?: (d: Date) => void;
     onDayMenu?: (d: Date, e: MouseEvent) => void;
-    onItemClick?: (i: DayItem) => void;
+    /** day: 누른 줄의 날짜. 밀린 할 일은 "오늘"에 모여 있어도 원래 마감일 */
+    onItemClick?: (i: DayItem, day: Date) => void;
     /** 목록 맨 위에 걸린 달과 날(달 머리글뿐이면 null) */
     onFocus?: (year: number, month: number) => void;
   } = $props();
@@ -175,7 +176,7 @@
                   style:--c={color(i)}
                   class:done={i.done}
                   class:holiday={isHoliday}
-                  onclick={() => onItemClick?.(i)}
+                  onclick={() => onItemClick?.(i, late > 0 ? i.due! : day)}
                 >
                   <span class="title">{i.title}</span>
                   <span class="meta" class:late={late > 0}
@@ -201,6 +202,10 @@
     overflow: auto;
     box-sizing: border-box;
     padding: 0 0.75rem 0.75rem;
+  }
+  /* 뒤쪽 달이 비어 목록이 짧아도 원하는 달이 맨 위까지 올라오게. 못 올라오면 위에 걸린 달을 알려서 달력이 되돌아간다 */
+  .mon:last-child {
+    min-height: 100%;
   }
 
   /* 달 머리글은 스크롤해도 위에 붙어 있다. 달 사이는 띄우고 머리글을 크게 해서 끊어 보이게 */
