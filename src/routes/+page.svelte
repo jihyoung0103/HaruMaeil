@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { getCurrentWindow } from '@tauri-apps/api/window';
-  import MonthGrid from '$lib/components/MonthGrid.svelte';
+  import MonthGrid, { SLIDE_MS } from '$lib/components/MonthGrid.svelte';
   import Agenda from '$lib/components/Agenda.svelte';
   import ItemDetail from '$lib/components/ItemDetail.svelte';
   import ItemForm, { type FormValue } from '$lib/components/ItemForm.svelte';
@@ -146,6 +146,26 @@
     year = d.getFullYear();
     month = d.getMonth() + 1;
     jump = { to: new Date(d.getFullYear(), d.getMonth(), d.getDate()) };
+  }
+
+  // ---- 달력 위에서 휠 한 칸 = 한 달 ----
+  // 터치패드는 작은 값이 연달아 오니 모아서 한 칸만큼 차면 넘긴다 (Agenda의 휠과 같은 기준)
+  let wheelSum = 0;
+  let wheelLock = 0;
+  function wheelMonth(e: WheelEvent) {
+    if (e.ctrlKey) return; // 확대·축소는 그대로
+    const dy = e.deltaMode === 0 ? e.deltaY : e.deltaY * 40; // 줄 단위로 오면 px로
+    const t = performance.now();
+    if (t < wheelLock) {
+      // 터치패드는 손을 떼도 1초쯤 작은 값이 더 온다 — 그게 끝날 때까지 기다린다
+      if (Math.abs(dy) < 40) wheelLock = Math.max(wheelLock, t + 120);
+      return;
+    }
+    wheelSum += dy;
+    if (Math.abs(wheelSum) < 40) return;
+    moveMonth(Math.sign(wheelSum));
+    wheelSum = 0;
+    wheelLock = t + SLIDE_MS;
   }
 
   // 일정 목록을 스크롤해 다른 달로 넘어가면 격자도 그 달로
@@ -348,7 +368,7 @@
 
   <div class="body">
     <!-- 격자는 창 높이 안에 가둔다. 높이가 내용을 따라가면 막대 줄 수 계산이 스스로를 키운다 -->
-    <div class="grid-wrap">
+    <div class="grid-wrap" onwheel={wheelMonth}>
       <MonthGrid
         {year}
         {month}

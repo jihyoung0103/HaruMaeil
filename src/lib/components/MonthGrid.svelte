@@ -1,4 +1,11 @@
+<script lang="ts" module>
+  /** 달이 미끄러지는 시간 (ms) */
+  export const SLIDE_MS = 250;
+</script>
+
 <script lang="ts">
+  import { fly } from 'svelte/transition';
+  import { prefersReducedMotion } from 'svelte/motion';
   import {
     monthCells,
     ymd,
@@ -64,6 +71,21 @@
   const isHoliday = (i: DayItem) => i.calendarId === HOLIDAY_CALENDAR;
   const holidays = $derived(new Set(items.filter(isHoliday).map((i) => ymd(itemDate(i)!))));
   const inMonth = (d: Date) => d.getMonth() === month - 1;
+
+  // 달이 바뀌면 이전 달은 밀려 나가고 새 달이 이어서 들어온다. 다음 달은 아래에서(1), 이전 달은 위에서(-1) 들어온다.
+  // 화면을 바꾸기 전에 방향이 정해져 있어야 해서 $effect.pre
+  const monthNo = $derived(year * 12 + month);
+  let shown = 0;
+  let dir = 1;
+  $effect.pre(() => {
+    dir = monthNo > shown ? 1 : -1;
+    shown = monthNo;
+  });
+  const slide = (side: number) => ({
+    y: `${side * dir * 100}%`,
+    opacity: 1,
+    duration: prefersReducedMotion.current ? 0 : SLIDE_MS
+  });
 </script>
 
 <div class="grid" class:compact>
@@ -77,87 +99,94 @@
     {/each}
   </div>
 
-  {#each weeks as days, w}
-    {@const lanes = lanesFor(bars[w])}
-    {@const hidden = hiddenPerDay(bars[w], lanes)}
-    <!-- 날짜 칸은 모든 줄을 덮는 바닥, 막대는 그 위에 칸을 가로질러 얹힌다 -->
-    <div
-      class="week"
-      bind:clientHeight={weekH}
-      style:grid-template-rows={rows(lanes)}
-    >
-      {#each days as date, c (date.getTime())}
-        {@const key = ymd(date)}
-        <button
-          class="cell"
-          style:grid-column={c + 1}
-          class:other={!inMonth(date)}
-          class:today={key === today.key}
-          class:sun={date.getDay() === 0 || holidays.has(key)}
-          class:onbar={bars[w].some((b) => b.lane === 0 && c >= b.col && c < b.col + b.span)}
-          onclick={() => onDayClick?.(date)}
-          oncontextmenu={(e) => {
-            if (!onDayMenu) return;
-            e.preventDefault();
-            onDayMenu(date, e);
-          }}
-        >
-          <span class="num">{date.getDate()}</span>
-        </button>
-      {/each}
-
-      {#each bars[w] as b (b.item.id)}
-        {#if b.lane < lanes}
-          <!-- 날짜 숫자는 띠 위에 그려져서 숫자를 누르면 그날, 나머지를 누르면 그 일정 -->
-          <button
-            class="bar"
-            class:clickable={!!onItemClick}
-            disabled={!onItemClick}
-            onclick={() => onItemClick?.(b.item)}
-            oncontextmenu={(e) => {
-              if (!onDayMenu) return;
-              e.preventDefault();
-              // 여러 칸에 걸친 띠는 마우스가 놓인 칸의 날짜로
-              const r = e.currentTarget.getBoundingClientRect();
-              const k = Math.min(b.span - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * b.span)));
-              onDayMenu(days[b.col + k], e);
-            }}
-            class:first={b.lane === 0}
-            class:holiday={isHoliday(b.item)}
-            class:done={b.item.done}
-            class:cont-l={b.startsBefore}
-            class:cont-r={b.endsAfter}
-            class:other={!inMonth(days[b.col]) && !inMonth(days[b.col + b.span - 1])}
-            style:grid-column="{b.col + 1} / span {b.span}"
-            style:grid-row={b.lane + 1}
-            style:--c={b.item.color ?? b.item.calendarColor ?? DEFAULT_COLOR}
-            style:--span={b.span}
-            title={b.item.title}
-            ><span class="label"
-              ><span class="title">{b.item.title}</span
-              >{#if b.item.start && !b.item.allDay && !b.startsBefore}<span class="time"
-                  >{hhmm(b.item.start)}</span
-                >{/if}</span
-            ></button
+  <!-- 주 줄만 갈아 끼운다. 격자째 바꾸면 위에서 잰 크기가 0부터 다시라 띠가 튄다 -->
+  <div class="view">
+    {#key monthNo}
+      <div class="weeks" in:fly={slide(1)} out:fly={slide(-1)}>
+        {#each weeks as days, w}
+          {@const lanes = lanesFor(bars[w])}
+          {@const hidden = hiddenPerDay(bars[w], lanes)}
+          <!-- 날짜 칸은 모든 줄을 덮는 바닥, 막대는 그 위에 칸을 가로질러 얹힌다 -->
+          <div
+            class="week"
+            bind:clientHeight={weekH}
+            style:grid-template-rows={rows(lanes)}
           >
-        {/if}
-      {/each}
+            {#each days as date, c (date.getTime())}
+              {@const key = ymd(date)}
+              <button
+                class="cell"
+                style:grid-column={c + 1}
+                class:other={!inMonth(date)}
+                class:today={key === today.key}
+                class:sun={date.getDay() === 0 || holidays.has(key)}
+                class:onbar={bars[w].some((b) => b.lane === 0 && c >= b.col && c < b.col + b.span)}
+                onclick={() => onDayClick?.(date)}
+                oncontextmenu={(e) => {
+                  if (!onDayMenu) return;
+                  e.preventDefault();
+                  onDayMenu(date, e);
+                }}
+              >
+                <span class="num">{date.getDate()}</span>
+              </button>
+            {/each}
 
-      {#each hidden as n, c}
-        {#if n > 0}
-          <span class="more" style:grid-column={c + 1} style:grid-row={lanes + 1}>+{n}</span>
-        {/if}
-      {/each}
-    </div>
-  {/each}
+            {#each bars[w] as b (b.item.id)}
+              {#if b.lane < lanes}
+                <!-- 날짜 숫자는 띠 위에 그려져서 숫자를 누르면 그날, 나머지를 누르면 그 일정 -->
+                <button
+                  class="bar"
+                  class:clickable={!!onItemClick}
+                  disabled={!onItemClick}
+                  onclick={() => onItemClick?.(b.item)}
+                  oncontextmenu={(e) => {
+                    if (!onDayMenu) return;
+                    e.preventDefault();
+                    // 여러 칸에 걸친 띠는 마우스가 놓인 칸의 날짜로
+                    const r = e.currentTarget.getBoundingClientRect();
+                    const k = Math.min(b.span - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * b.span)));
+                    onDayMenu(days[b.col + k], e);
+                  }}
+                  class:first={b.lane === 0}
+                  class:holiday={isHoliday(b.item)}
+                  class:done={b.item.done}
+                  class:cont-l={b.startsBefore}
+                  class:cont-r={b.endsAfter}
+                  class:other={!inMonth(days[b.col]) && !inMonth(days[b.col + b.span - 1])}
+                  style:grid-column="{b.col + 1} / span {b.span}"
+                  style:grid-row={b.lane + 1}
+                  style:--c={b.item.color ?? b.item.calendarColor ?? DEFAULT_COLOR}
+                  style:--span={b.span}
+                  title={b.item.title}
+                  ><span class="label"
+                    ><span class="title">{b.item.title}</span
+                    >{#if b.item.start && !b.item.allDay && !b.startsBefore}<span class="time"
+                        >{hhmm(b.item.start)}</span
+                      >{/if}</span
+                  ></button
+                >
+              {/if}
+            {/each}
+
+            {#each hidden as n, c}
+              {#if n > 0}
+                <span class="more" style:grid-column={c + 1} style:grid-row={lanes + 1}>+{n}</span>
+              {/if}
+            {/each}
+          </div>
+        {/each}
+      </div>
+    {/key}
+  </div>
 </div>
 
 <style>
   .grid {
     position: relative;
     display: grid;
-    /* 칸 높이는 최소값만 주고 남는 높이는 나눠 가짐 — 창 높이가 작으면 알아서 줄어듦 */
-    grid-template-rows: auto repeat(6, minmax(var(--cell-min, 5.5rem), 1fr));
+    /* 주 6줄의 최소 높이(+사이 선 5px)만 주고 남는 높이를 다 준다 */
+    grid-template-rows: auto minmax(calc(var(--cell-min, 5.5rem) * 6 + 5px), 1fr);
     height: 100%;
     /* 글자 크기를 격자 너비에 맞춰 스케일 (아래 cqw) */
     container-type: inline-size;
@@ -173,6 +202,20 @@
     --num-h: max(calc(var(--num-size) * 1.3 + 0.2rem), var(--lane-h));
     /* 숫자 줄 막대가 비켜 앉을 숫자 폭 (칸 여백 + 두 자리 숫자 + 틈) */
     --num-w: calc(0.2rem + var(--num-size) * 1.3 + 0.3rem);
+  }
+  /* 미끄러지는 동안 두 달이 겹쳐 있다. 밖으로 나간 부분은 자른다 */
+  .view {
+    display: grid;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .weeks {
+    grid-area: 1 / 1;
+    min-height: 0;
+    display: grid;
+    /* 칸 높이는 최소값만 주고 남는 높이는 나눠 가짐 — 창 높이가 작으면 알아서 줄어듦 */
+    grid-template-rows: repeat(6, minmax(var(--cell-min, 5.5rem), 1fr));
+    gap: 1px;
   }
   .compact {
     --cell-min: 1.9rem;
