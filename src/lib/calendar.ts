@@ -231,3 +231,25 @@ export function dayTimeText(i: DayItem, day: Date): string {
   if (last) return `~ ${hhmm(i.end)}`;
   return '종일';
 }
+
+/** 천문연구원 이름은 해마다 표기가 달라서 하나로 맞춘다. 선거는 회차가 붙어 와도 걸리게 통째로 바꾼다 */
+const HOLIDAY_RENAME: [RegExp, string][] = [
+  [/1월1일/, '신정'],
+  [/기독탄신일/, '크리스마스'],
+  [/석가탄신일/, '부처님오신날'],
+  [/어린이 날/, '어린이날'],
+  [/대체휴무일/, '대체공휴일'],
+  [/^.*국회의원\s*선거.*$/, '국회의원 선거'],
+  [/^.*지방선거.*$/, '지방선거'],
+  [/^.*대통령\s*선거.*$/, '대통령 선거']
+];
+
+/** 화면에 보일 공휴일 이름. year는 그 해 공휴일 전체 */
+export function holidayTitle(h: { date: string; name: string }, year: { date: string; name: string }[]): string {
+  // 설날·추석은 전날·당일·다음날이 같은 이름으로 온다. 가운데 날만 당일
+  if (/^(설날|추석)$/.test(h.name)) {
+    const days = year.filter((x) => x.name === h.name).map((x) => x.date).sort();
+    return days[1] === h.date ? h.name : `${h.name} 연휴`;
+  }
+  return HOLIDAY_RENAME.reduce((name, [from, to]) => name.replace(from, to), h.name);
+}

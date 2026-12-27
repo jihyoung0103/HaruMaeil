@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { HOLIDAY_CALENDAR, parseWhen, type Calendar, type DayItem } from '$lib/calendar';
+import { HOLIDAY_CALENDAR, holidayTitle, parseWhen, type Calendar, type DayItem } from '$lib/calendar';
 import { replaceCalendars } from './db';
 
 const CALENDAR: Calendar = { id: HOLIDAY_CALENDAR, name: '공휴일', color: '#0b8043' };
@@ -20,7 +20,7 @@ export async function ensureHolidays(from: Date, to: Date): Promise<void> {
     const items: DayItem[] = rows.map((r) => ({
       // 같은 날 공휴일이 둘일 수 있다 (예: 어린이날과 부처님오신날이 겹친 2025-05-05)
       id: `${HOLIDAY_CALENDAR}:${r.date}:${r.name}`,
-      title: r.name,
+      title: holidayTitle(r, rows),
       kind: 'event',
       start: parseWhen(r.date),
       allDay: true,
