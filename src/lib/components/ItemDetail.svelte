@@ -22,7 +22,9 @@
     holiday
       ? '공휴일'
       : !isGoogle(item)
-        ? '이 컴퓨터에만 저장됨'
+        ? item.readonly
+          ? item.calendarName
+          : '이 컴퓨터에만 저장됨'
         : [item.kind === 'task' ? '구글 할 일' : '구글 캘린더', item.calendarName].filter(Boolean).join(' · ')
   );
 
