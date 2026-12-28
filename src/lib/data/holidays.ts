@@ -5,9 +5,17 @@ import { replaceCalendars } from './db';
 const CALENDAR: Calendar = { id: HOLIDAY_CALENDAR, name: '공휴일', color: '#0b8043' };
 
 /** 쉬는 날이 아닌 기념일. 공휴일 캘린더에 넣으면 빨간 날이 되므로 따로 둔다 */
-const ANNIVERSARY: Calendar = { id: 'anniversary', name: '기념일', color: '#8e6bbf', readonly: true };
+const ANNIVERSARY: Calendar = { id: 'anniversary', name: '기념일', color: '#e0559b', readonly: true };
 /** 해마다 날짜가 같은 날만 (월-일, 이름) */
-const ANNIVERSARIES: [string, string][] = [['12-24', '크리스마스 이브']];
+const ANNIVERSARIES: [string, string][] = [
+  ['02-14', '밸런타인데이'],
+  ['03-14', '화이트데이'],
+  ['05-08', '어버이날'],
+  ['05-15', '스승의날'],
+  ['10-31', '핼러윈'],
+  ['11-11', '빼빼로데이'],
+  ['12-24', '크리스마스 이브']
+];
 
 /** 이번 실행에서 이미 받은 해. 임시공휴일이 나중에 지정돼도 앱을 다시 켜면 반영된다 */
 const fetched = new Set<number>();
